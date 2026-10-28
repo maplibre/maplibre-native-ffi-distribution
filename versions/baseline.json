@@ -1,0 +1,8 @@
+{
+  "default": {
+    "maplibre-native-c": {
+      "baseline": "0.202610.3",
+      "port-version": 0
+    }
+  }
+}
