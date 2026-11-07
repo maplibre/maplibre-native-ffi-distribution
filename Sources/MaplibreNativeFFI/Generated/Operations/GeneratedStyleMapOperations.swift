@@ -4,11 +4,17 @@ internal import MaplibreNativeC
 import Foundation
 
 public extension MapHandle {
-  /// Adds a custom geometry source. The callback may run on any native worker
-  /// thread, concurrently with runtime and map calls.
+  /// Adds a source whose GeoJSON tiles come from callbacks.
   ///
   /// See `mln_map_add_custom_geometry_source` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.alreadyExists` when the style already has a source named
+  ///   `sourceId`.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func addCustomGeometrySource(
     _ bindingArg0: String,
@@ -25,11 +31,17 @@ public extension MapHandle {
     }
   }
 
-  /// Adds a custom vector source. The callback may run on any native worker
-  /// thread, concurrently with runtime and map calls.
+  /// Adds a source whose vector tiles come from callbacks.
   ///
   /// See `mln_map_add_custom_vector_source` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.alreadyExists` when the style already has a source named
+  ///   `sourceId`.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func addCustomVectorSource(
     _ bindingArg0: String,
@@ -46,52 +58,57 @@ public extension MapHandle {
     }
   }
 
-  /// Adds a GeoJSON source with prepared inline data.
+  /// Adds a GeoJSON source with no data.
   ///
-  /// See `mln_map_add_geo_json_source_data` in the
+  /// Give it data with `MapHandle.setGeoJsonSourceData()` or
+  /// `MapHandle.setGeoJsonSourceUrl()`. Its options stay fixed for as long as
+  /// the style holds it.
+  ///
+  /// `attribution` is the source's
+  /// \[attribution\](https://maplibre.org/maplibre-style-spec/sources/#attribution),
+  /// or empty for none.
+  ///
+  /// See `mln_map_add_geo_json_source` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidArgument` when an option in `options` is out of range.
+  /// - `Status.alreadyExists` when the style already has a source named
+  ///   `sourceId`.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
-  func addGeoJsonSourceData(
+  func addGeoJsonSource(
     _ bindingArg0: String,
-    data bindingArg1: GeoJsonSourceDataHandle
+    options bindingArg1: GeoJsonSourceOptions? = nil,
+    attribution bindingArg2: String? = nil
   ) async throws -> CommandCompletion {
     try await nativeCommand { raw, arena, completion, diagnostic in
-      mln_map_add_geo_json_source_data(
+      try mln_map_add_geo_json_source(
         raw,
         arena.view(bindingArg0),
-        arena.use(bindingArg1.handle),
+        bindingArg1.map { try arena.store($0.nativeValue(arena: arena)) },
+        bindingArg2.map { arena.view($0) } ?? mln_buffer_view(),
         completion,
         diagnostic
       )
     }
   }
 
-  /// Adds a GeoJSON source with URL data.
+  /// Adds an image source that shows `image`.
   ///
-  /// See `mln_map_add_geo_json_source_url` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
-  @discardableResult
-  func addGeoJsonSourceUrl(
-    _ bindingArg0: String,
-    url bindingArg1: String,
-    options bindingArg2: GeoJsonSourceOptions? = nil
-  ) async throws -> CommandCompletion {
-    try await nativeCommand { raw, arena, completion, diagnostic in
-      try mln_map_add_geo_json_source_url(
-        raw,
-        arena.view(bindingArg0),
-        arena.view(bindingArg1),
-        bindingArg2.map { try arena.store($0.nativeValue(arena: arena)) },
-        completion,
-        diagnostic
-      )
-    }
-  }
-
-  /// Adds an image source with inline image pixels.
+  /// `coordinates` are the image's four corners, clockwise from the top left.
   ///
   /// See `mln_map_add_image_source_image` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.alreadyExists` when the style already has a source named
+  ///   `sourceId`.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func addImageSourceImage(
     _ bindingArg0: String,
@@ -111,53 +128,54 @@ public extension MapHandle {
     }
   }
 
-  /// Adds an image source that loads its image from a URL.
+  /// Adds a layer to the map's style.
   ///
-  /// See `mln_map_add_image_source_url` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
-  @discardableResult
-  func addImageSourceUrl(
-    _ bindingArg0: String,
-    coordinates bindingArg1: [LatLng],
-    url bindingArg3: String
-  ) async throws -> CommandCompletion {
-    try await nativeCommand { raw, arena, completion, diagnostic in
-      try mln_map_add_image_source_url(
-        raw,
-        arena.view(bindingArg0),
-        arena.array(bindingArg1.map { $0.nativeValue() }),
-        NativeInputArena.count(bindingArg1.count),
-        arena.view(bindingArg3),
-        completion,
-        diagnostic
-      )
-    }
-  }
-
-  /// Adds one style layer from a full style-spec layer JSON object.
+  /// `layerJson` is a
+  /// \[layer\](https://maplibre.org/maplibre-style-spec/layers/) object. The
+  /// layer goes below the layer named `beforeLayerId`, or above every layer
+  /// when `beforeLayerId` is empty.
   ///
   /// See `mln_map_add_style_layer_json` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no layer named `beforeLayerId`, or
+  ///   no source with the ID that the layer uses.
+  /// - `Status.alreadyExists` when the style already has a layer with the new
+  ///   layer's ID.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func addStyleLayerJson(
     _ bindingArg0: String,
-    beforeLayerId bindingArg1: String
+    beforeLayerId bindingArg1: String? = nil
   ) async throws -> CommandCompletion {
     try await nativeCommand { raw, arena, completion, diagnostic in
       mln_map_add_style_layer_json(
         raw,
         arena.view(bindingArg0),
-        arena.view(bindingArg1),
+        bindingArg1.map { arena.view($0) } ?? mln_buffer_view(),
         completion,
         diagnostic
       )
     }
   }
 
-  /// Adds one style source from a style-spec source JSON object.
+  /// Adds a source to the map's style.
+  ///
+  /// `sourceJson` is a
+  /// \[source\](https://maplibre.org/maplibre-style-spec/sources/) object.
   ///
   /// See `mln_map_add_style_source_json` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.alreadyExists` when the style already has a source named
+  ///   `sourceId`.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func addStyleSourceJson(
     _ bindingArg0: String,
@@ -174,7 +192,7 @@ public extension MapHandle {
     }
   }
 
-  /// Queries the global-state JSON object, including style defaults.
+  /// Reads the global state of the map's style as a JSON object.
   ///
   /// See `mln_map_get_global_state` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
@@ -188,10 +206,16 @@ public extension MapHandle {
     ) }
   }
 
-  /// Copies image source coordinates.
+  /// Reads the corners of an image source's image, clockwise from the top left.
   ///
   /// See `mln_map_get_image_source_coordinates` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't an image
+  ///   source.
   func getImageSourceCoordinates(_ bindingArg0: String) async throws
     -> [LatLng]
   {
@@ -209,7 +233,9 @@ public extension MapHandle {
     }
   }
 
-  /// Copies one complete runtime style image.
+  /// Reads an image of the map's style.
+  ///
+  /// Completes with no value when the style has no image named `imageId`.
   ///
   /// See `mln_map_get_style_image` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
@@ -232,7 +258,9 @@ public extension MapHandle {
     ) }
   }
 
-  /// Copies the complete metadata of one style layer.
+  /// Reads a layer of the map's style.
+  ///
+  /// Completes with no value when the style has no layer named `layerId`.
   ///
   /// See `mln_map_get_style_layer` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
@@ -255,7 +283,10 @@ public extension MapHandle {
     ) }
   }
 
-  /// Serializes one style layer as a full style-spec layer JSON object.
+  /// Reads a layer of the map's style as a
+  /// \[layer\](https://maplibre.org/maplibre-style-spec/layers/) object.
+  ///
+  /// Completes with no value when the style has no layer named `layerId`.
   ///
   /// See `mln_map_get_style_layer_json` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
@@ -275,10 +306,19 @@ public extension MapHandle {
     ) }
   }
 
-  /// Serializes one layer property as a style-spec JSON value.
+  /// Reads a property of a layer in the map's style.
+  ///
+  /// The value can differ in form from the value that was set: a color set as
+  /// `"#ff0000"` reads back as `["rgba", 255, 0, 0, 1]`.
+  ///
+  /// Completes with no value when the layer doesn't set the property.
   ///
   /// See `mln_map_get_style_layer_property` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no layer named `layerId`.
   func getStyleLayerProperty(
     _ bindingArg0: String,
     propertyName bindingArg1: String
@@ -301,7 +341,12 @@ public extension MapHandle {
     }
   }
 
-  /// Serializes one style light property as a style-spec JSON value.
+  /// Reads a property of the light of the map's style.
+  ///
+  /// The value can differ in form from the value that was set: a color set as
+  /// `"#ff0000"` reads back as `["rgba", 255, 0, 0, 1]`.
+  ///
+  /// Completes with no value when the light doesn't set the property.
   ///
   /// See `mln_map_get_style_light_property` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
@@ -323,7 +368,12 @@ public extension MapHandle {
     }
   }
 
-  /// Copies the complete metadata of one style source.
+  /// Reads a source of the map's style.
+  ///
+  /// A tile source with a `url` has an empty attribution until its TileJSON
+  /// loads, which raises `RuntimeEventType.mapSourceChanged`.
+  ///
+  /// Completes with no value when the style has no source named `sourceId`.
   ///
   /// See `mln_map_get_style_source` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
@@ -346,7 +396,7 @@ public extension MapHandle {
     ) }
   }
 
-  /// Reads the style's global transition options.
+  /// Reads the default transition of the map's style.
   ///
   /// See `mln_map_get_style_transition_options` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
@@ -362,10 +412,17 @@ public extension MapHandle {
     }
   }
 
-  /// Invalidates custom geometry source data inside one geographic region.
+  /// Makes a custom geometry source ask again for the tiles in `bounds` that
+  /// the map still needs.
   ///
   /// See `mln_map_invalidate_custom_geometry_source_region` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't a custom
+  ///   geometry source.
   @discardableResult
   func invalidateCustomGeometrySourceRegion(
     _ bindingArg0: String,
@@ -382,10 +439,16 @@ public extension MapHandle {
     }
   }
 
-  /// Invalidates custom geometry source data for one canonical tile.
+  /// Makes a custom geometry source ask for a tile again when the map needs it.
   ///
   /// See `mln_map_invalidate_custom_geometry_source_tile` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't a custom
+  ///   geometry source.
   @discardableResult
   func invalidateCustomGeometrySourceTile(
     _ bindingArg0: String,
@@ -402,10 +465,43 @@ public extension MapHandle {
     }
   }
 
-  /// Invalidates custom vector source data for one canonical tile.
+  /// Makes a custom vector source ask again for the tiles in `bounds` that the
+  /// map still needs.
+  ///
+  /// See `mln_map_invalidate_custom_vector_source_region` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't a custom
+  ///   vector source.
+  @discardableResult
+  func invalidateCustomVectorSourceRegion(
+    _ bindingArg0: String,
+    bounds bindingArg1: LatLngBounds
+  ) async throws -> CommandCompletion {
+    try await nativeCommand { raw, arena, completion, diagnostic in
+      mln_map_invalidate_custom_vector_source_region(
+        raw,
+        arena.view(bindingArg0),
+        bindingArg1.nativeValue(),
+        completion,
+        diagnostic
+      )
+    }
+  }
+
+  /// Makes a custom vector source ask for a tile again when the map needs it.
   ///
   /// See `mln_map_invalidate_custom_vector_source_tile` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't a custom
+  ///   vector source.
   @discardableResult
   func invalidateCustomVectorSourceTile(
     _ bindingArg0: String,
@@ -422,7 +518,7 @@ public extension MapHandle {
     }
   }
 
-  /// Starts an ordered query of every style layer in style order.
+  /// Lists the layers of the map's style, from bottom to top.
   ///
   /// See `mln_map_list_style_layers` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
@@ -438,7 +534,7 @@ public extension MapHandle {
     ) }
   }
 
-  /// Lists every style source in style order.
+  /// Lists the sources of the map's style.
   ///
   /// See `mln_map_list_style_sources` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
@@ -454,30 +550,44 @@ public extension MapHandle {
     ) }
   }
 
-  /// Moves one style layer before another layer or to the top.
+  /// Moves a layer of the map's style below the layer named `beforeLayerId`, or
+  /// above every layer when `beforeLayerId` is empty.
   ///
   /// See `mln_map_move_style_layer` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no layer named `layerId` or
+  ///   `beforeLayerId`.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func moveStyleLayer(
     _ bindingArg0: String,
-    beforeLayerId bindingArg1: String
+    beforeLayerId bindingArg1: String? = nil
   ) async throws -> CommandCompletion {
     try await nativeCommand { raw, arena, completion, diagnostic in
       mln_map_move_style_layer(
         raw,
         arena.view(bindingArg0),
-        arena.view(bindingArg1),
+        bindingArg1.map { arena.view($0) } ?? mln_buffer_view(),
         completion,
         diagnostic
       )
     }
   }
 
-  /// Removes one runtime style image by ID.
+  /// Removes an image from the map's style.
   ///
   /// See `mln_map_remove_style_image` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no image named `imageId`.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func removeStyleImage(_ bindingArg0: String) async throws
     -> CommandCompletion
@@ -492,10 +602,16 @@ public extension MapHandle {
     }
   }
 
-  /// Removes one style layer by ID.
+  /// Removes a layer from the map's style.
   ///
   /// See `mln_map_remove_style_layer` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no layer named `layerId`.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func removeStyleLayer(_ bindingArg0: String) async throws
     -> CommandCompletion
@@ -510,10 +626,16 @@ public extension MapHandle {
     }
   }
 
-  /// Removes one style source by ID.
+  /// Removes a source from the map's style.
   ///
   /// See `mln_map_remove_style_source` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidState` when a layer still uses the source, or while the
+  ///   style isn't loaded, as `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func removeStyleSource(_ bindingArg0: String) async throws
     -> CommandCompletion
@@ -528,10 +650,19 @@ public extension MapHandle {
     }
   }
 
-  /// Sets custom geometry source data for one canonical tile.
+  /// Sets the data of a tile in a custom geometry source.
+  ///
+  /// `data` is a GeoJSON feature collection, feature, or geometry. The source
+  /// ignores data for a tile that it hasn't asked for, or has since cancelled.
   ///
   /// See `mln_map_set_custom_geometry_source_tile_data` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't a custom
+  ///   geometry source.
   @discardableResult
   func setCustomGeometrySourceTileData(
     _ bindingArg0: String,
@@ -550,10 +681,16 @@ public extension MapHandle {
     }
   }
 
-  /// Reports a custom geometry source error for one canonical tile.
+  /// Reports that a tile of a custom geometry source failed to load.
   ///
   /// See `mln_map_set_custom_geometry_source_tile_error` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't a custom
+  ///   geometry source.
   @discardableResult
   func setCustomGeometrySourceTileError(
     _ bindingArg0: String,
@@ -572,10 +709,19 @@ public extension MapHandle {
     }
   }
 
-  /// Sets custom vector source data for one canonical tile.
+  /// Sets the data of a tile in a custom vector source.
+  ///
+  /// `data` is the tile, encoded as `encoding`. The source ignores data for a
+  /// tile that it hasn't asked for, or has since cancelled.
   ///
   /// See `mln_map_set_custom_vector_source_tile_data` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't a custom
+  ///   vector source.
   @discardableResult
   func setCustomVectorSourceTileData(
     _ bindingArg0: String,
@@ -596,10 +742,16 @@ public extension MapHandle {
     }
   }
 
-  /// Reports a custom vector source error for one canonical tile.
+  /// Reports that a tile of a custom vector source failed to load.
   ///
   /// See `mln_map_set_custom_vector_source_tile_error` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't a custom
+  ///   vector source.
   @discardableResult
   func setCustomVectorSourceTileError(
     _ bindingArg0: String,
@@ -618,30 +770,66 @@ public extension MapHandle {
     }
   }
 
-  /// Updates one GeoJSON source with prepared inline data.
+  /// Replaces the data of a GeoJSON source.
+  ///
+  /// `data` is a GeoJSON feature collection, feature, or geometry. The library
+  /// prepares it for the source with the source's options, off the threads that
+  /// the caller and the runtime use, and the command completes once the source
+  /// holds it. Later commands don't wait for it. While the source is still
+  /// preparing earlier data, only the newest data waits to follow it.
+  ///
+  /// With synchronous tiling on, as
+  /// `MapHandle.setGeoJsonSourceSynchronousTiling()` describes, the command
+  /// prepares `data` before later commands run, so the data shows in the next
+  /// frame.
   ///
   /// See `mln_map_set_geo_json_source_data` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't a
+  ///   GeoJSON source, when `data` isn't valid GeoJSON, or when the source
+  ///   clusters and `data` isn't a feature collection of points. The source
+  ///   keeps its data.
+  /// - `Status.cancelled` when newer data for the source replaces `data` while
+  ///   it waits, or when the source's URL, its removal, a style load, or the
+  ///   map's release replaces the source's data before `data` is ready.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func setGeoJsonSourceData(
     _ bindingArg0: String,
-    data bindingArg1: GeoJsonSourceDataHandle
+    data bindingArg1: String
   ) async throws -> CommandCompletion {
     try await nativeCommand { raw, arena, completion, diagnostic in
       mln_map_set_geo_json_source_data(
         raw,
         arena.view(bindingArg0),
-        arena.use(bindingArg1.handle),
+        arena.view(bindingArg1),
         completion,
         diagnostic
       )
     }
   }
 
-  /// Overrides one GeoJSON source's synchronous tiling at runtime.
+  /// Sets whether a GeoJSON source builds its tiles while the map renders.
+  ///
+  /// Building tiles while the map renders, instead of in the background, makes
+  /// new data show in the next frame. The setting replaces the
+  /// `synchronousUpdate` member of the source's JSON, which defaults to false.
   ///
   /// See `mln_map_set_geo_json_source_synchronous_tiling` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't a
+  ///   GeoJSON source.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func setGeoJsonSourceSynchronousTiling(
     _ bindingArg0: String,
@@ -658,10 +846,18 @@ public extension MapHandle {
     }
   }
 
-  /// Updates one GeoJSON source to load data from a URL.
+  /// Makes a GeoJSON source load its data from `url`.
   ///
   /// See `mln_map_set_geo_json_source_url` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't a
+  ///   GeoJSON source.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func setGeoJsonSourceUrl(
     _ bindingArg0: String,
@@ -678,10 +874,17 @@ public extension MapHandle {
     }
   }
 
-  /// Submits a global-state JSON value. JSON null restores the style default.
+  /// Sets a value that the style's `global-state`
+  /// \[expressions\](https://maplibre.org/maplibre-style-spec/expressions/)
+  /// read.
   ///
   /// See `mln_map_set_global_state_property` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func setGlobalStateProperty(
     _ bindingArg0: String,
@@ -698,10 +901,20 @@ public extension MapHandle {
     }
   }
 
-  /// Updates image source coordinates.
+  /// Moves the image of an image source.
+  ///
+  /// `coordinates` are the image's four corners, clockwise from the top left.
   ///
   /// See `mln_map_set_image_source_coordinates` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't an image
+  ///   source.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func setImageSourceCoordinates(
     _ bindingArg0: String,
@@ -719,10 +932,18 @@ public extension MapHandle {
     }
   }
 
-  /// Updates an image source with inline image pixels.
+  /// Replaces the image of an image source.
   ///
   /// See `mln_map_set_image_source_image` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't an image
+  ///   source.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func setImageSourceImage(
     _ bindingArg0: String,
@@ -739,10 +960,18 @@ public extension MapHandle {
     }
   }
 
-  /// Updates an image source to load its image from a URL.
+  /// Makes an image source load its image from `url`.
   ///
   /// See `mln_map_set_image_source_url` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidArgument` when the source named `sourceId` isn't an image
+  ///   source.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func setImageSourceUrl(_ bindingArg0: String,
                          url bindingArg1: String) async throws
@@ -759,10 +988,15 @@ public extension MapHandle {
     }
   }
 
-  /// Sets one runtime style image.
+  /// Adds an image to the map's style, or replaces the image named `imageId`.
   ///
   /// See `mln_map_set_style_image` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func setStyleImage(
     _ bindingArg0: String,
@@ -781,10 +1015,22 @@ public extension MapHandle {
     }
   }
 
-  /// Sets one layer property using its MapLibre style-spec property name.
+  /// Sets a property of a layer in the map's style.
+  ///
+  /// `propertyName` is one of the layer's layout or paint
+  /// \[properties\](https://maplibre.org/maplibre-style-spec/layers/), or
+  /// `filter`, `minzoom`, `maxzoom`, `source`, or `source-layer`. A null
+  /// `value` resets any of these but `source` and `source-layer` to its
+  /// default.
   ///
   /// See `mln_map_set_style_layer_property` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no layer named `layerId`.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func setStyleLayerProperty(
     _ bindingArg0: String,
@@ -803,10 +1049,16 @@ public extension MapHandle {
     }
   }
 
-  /// Sets the style light from a style-spec light JSON object.
+  /// Replaces the \[light\](https://maplibre.org/maplibre-style-spec/light/) of
+  /// the map's style.
   ///
   /// See `mln_map_set_style_light_json` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func setStyleLightJson(_ bindingArg0: String) async throws
     -> CommandCompletion
@@ -821,10 +1073,15 @@ public extension MapHandle {
     }
   }
 
-  /// Sets one style light property using its MapLibre style-spec property name.
+  /// Sets a property of the light of the map's style.
   ///
   /// See `mln_map_set_style_light_property` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func setStyleLightProperty(
     _ bindingArg0: String,
@@ -841,11 +1098,19 @@ public extension MapHandle {
     }
   }
 
-  /// Sets whether one style source stores fetched tiles in the persistent
+  /// Sets whether a source is volatile.
+  ///
+  /// The map doesn't store the tiles of a volatile source in the persistent
   /// cache.
   ///
   /// See `mln_map_set_style_source_volatile` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no source named `sourceId`.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func setStyleSourceVolatile(
     _ bindingArg0: String,
@@ -862,10 +1127,15 @@ public extension MapHandle {
     }
   }
 
-  /// Sets the style's global transition options.
+  /// Sets the default transition of the map's style.
   ///
   /// See `mln_map_set_style_transition_options` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
   func setStyleTransitionOptions(
     _ bindingArg0: StyleTransitionOptions
@@ -916,38 +1186,20 @@ public extension MapHandleDiscarding {
       }
   }
 
-  func addGeoJsonSourceData(
+  func addGeoJsonSource(
     _ bindingArg0: String,
-    data bindingArg1: GeoJsonSourceDataHandle
+    options bindingArg1: GeoJsonSourceOptions? = nil,
+    attribution bindingArg2: String? = nil
   ) throws {
     try owner
-      .nativeInvoke { raw, arena, diagnostic in
-        mln_map_add_geo_json_source_data(
-          raw,
-          arena.view(bindingArg0),
-          arena.use(bindingArg1.handle),
-          nil,
-          diagnostic
-        )
-      }
-  }
-
-  func addGeoJsonSourceUrl(
-    _ bindingArg0: String,
-    url bindingArg1: String,
-    options bindingArg2: GeoJsonSourceOptions? = nil
-  ) throws {
-    try owner
-      .nativeInvoke { raw, arena, diagnostic in
-        try mln_map_add_geo_json_source_url(
-          raw,
-          arena.view(bindingArg0),
-          arena.view(bindingArg1),
-          bindingArg2.map { try arena.store($0.nativeValue(arena: arena)) },
-          nil,
-          diagnostic
-        )
-      }
+      .nativeInvoke { raw, arena, diagnostic in try mln_map_add_geo_json_source(
+        raw,
+        arena.view(bindingArg0),
+        bindingArg1.map { try arena.store($0.nativeValue(arena: arena)) },
+        bindingArg2.map { arena.view($0) } ?? mln_buffer_view(),
+        nil,
+        diagnostic
+      ) }
   }
 
   func addImageSourceImage(
@@ -969,34 +1221,15 @@ public extension MapHandleDiscarding {
       }
   }
 
-  func addImageSourceUrl(
-    _ bindingArg0: String,
-    coordinates bindingArg1: [LatLng],
-    url bindingArg3: String
-  ) throws {
-    try owner
-      .nativeInvoke { raw, arena, diagnostic in
-        try mln_map_add_image_source_url(
-          raw,
-          arena.view(bindingArg0),
-          arena.array(bindingArg1.map { $0.nativeValue() }),
-          NativeInputArena.count(bindingArg1.count),
-          arena.view(bindingArg3),
-          nil,
-          diagnostic
-        )
-      }
-  }
-
   func addStyleLayerJson(
     _ bindingArg0: String,
-    beforeLayerId bindingArg1: String
+    beforeLayerId bindingArg1: String? = nil
   ) throws {
     try owner
       .nativeInvoke { raw, arena, diagnostic in mln_map_add_style_layer_json(
         raw,
         arena.view(bindingArg0),
-        arena.view(bindingArg1),
+        bindingArg1.map { arena.view($0) } ?? mln_buffer_view(),
         nil,
         diagnostic
       ) }
@@ -1048,6 +1281,22 @@ public extension MapHandleDiscarding {
       }
   }
 
+  func invalidateCustomVectorSourceRegion(
+    _ bindingArg0: String,
+    bounds bindingArg1: LatLngBounds
+  ) throws {
+    try owner
+      .nativeInvoke { raw, arena, diagnostic in
+        mln_map_invalidate_custom_vector_source_region(
+          raw,
+          arena.view(bindingArg0),
+          bindingArg1.nativeValue(),
+          nil,
+          diagnostic
+        )
+      }
+  }
+
   func invalidateCustomVectorSourceTile(
     _ bindingArg0: String,
     tileId bindingArg1: CanonicalTileId
@@ -1066,12 +1315,12 @@ public extension MapHandleDiscarding {
 
   func moveStyleLayer(
     _ bindingArg0: String,
-    beforeLayerId bindingArg1: String
+    beforeLayerId bindingArg1: String? = nil
   ) throws {
     try owner.nativeInvoke { raw, arena, diagnostic in mln_map_move_style_layer(
       raw,
       arena.view(bindingArg0),
-      arena.view(bindingArg1),
+      bindingArg1.map { arena.view($0) } ?? mln_buffer_view(),
       nil,
       diagnostic
     ) }
@@ -1183,14 +1432,14 @@ public extension MapHandleDiscarding {
 
   func setGeoJsonSourceData(
     _ bindingArg0: String,
-    data bindingArg1: GeoJsonSourceDataHandle
+    data bindingArg1: String
   ) throws {
     try owner
       .nativeInvoke { raw, arena, diagnostic in
         mln_map_set_geo_json_source_data(
           raw,
           arena.view(bindingArg0),
-          arena.use(bindingArg1.handle),
+          arena.view(bindingArg1),
           nil,
           diagnostic
         )

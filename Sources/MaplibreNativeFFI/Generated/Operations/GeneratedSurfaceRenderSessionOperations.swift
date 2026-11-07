@@ -5,12 +5,19 @@ import Foundation
 
 public extension RenderSessionHandle {
   #if os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
-    /// Starts an ordered Metal surface replacement.
+    /// Replaces the Metal layer that the session renders to.
+    ///
+    /// Use it to give the session a layer again after
+    /// `RenderSessionHandle.releaseTarget()`, to move it to another layer, or
+    /// to
+    /// resize it. Once the replacement completes, the session no longer uses
+    /// the
+    /// old layer.
     ///
     /// See `mln_render_session_set_metal_surface_target` in the
     /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/surface_8h.html).
     func setMetalSurfaceTarget(
-      descriptor bindingArg0: MetalSurfaceDescriptor
+      replacement bindingArg0: MetalSurfaceReplacement
     ) async throws {
       try await nativeUnit { raw, arena, completion, diagnostic in
         mln_render_session_set_metal_surface_target(
@@ -23,30 +30,47 @@ public extension RenderSessionHandle {
     }
   #endif
 
-  /// Starts an ordered OpenGL surface replacement.
+  /// Replaces the OpenGL surface that the session presents to.
+  ///
+  /// Use it to give the session a surface again after
+  /// `RenderSessionHandle.releaseTarget()`, to move it to another surface, or
+  /// to resize it. Once the replacement completes, the session no longer uses
+  /// the old surface.
   ///
   /// See `mln_render_session_set_open_gl_surface_target` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/surface_8h.html).
   func setOpenGlSurfaceTarget(
-    descriptor bindingArg0: OpenGlSurfaceDescriptor
+    replacement bindingArg0: OpenGlSurfaceReplacement
   ) async throws {
     try await nativeUnit { raw, arena, completion, diagnostic in
-      try mln_render_session_set_open_gl_surface_target(
+      mln_render_session_set_open_gl_surface_target(
         raw,
-        arena.store(bindingArg0.nativeValue(arena: arena)),
+        arena.store(bindingArg0.nativeValue()),
         completion,
         diagnostic
       )
     }
   }
 
-  #if os(Linux) || os(macOS)
-    /// Starts an ordered Vulkan surface replacement.
+  #if os(Android) || os(Linux) || os(macOS) || os(Windows)
+    /// Replaces the Vulkan surface that the session presents to.
+    ///
+    /// Use it to give the session a surface again after
+    /// `RenderSessionHandle.releaseTarget()`, to move it to another surface, or
+    /// to resize it. Once the replacement completes, the session no longer uses
+    /// the old surface.
     ///
     /// See `mln_render_session_set_vulkan_surface_target` in the
     /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/surface_8h.html).
+    ///
+    /// Errors:
+    ///
+    /// - `Status.unsupported` when the new surface needs a different color
+    /// format
+    ///   or pre-rotation support than the old one. Attach a new session
+    /// instead.
     func setVulkanSurfaceTarget(
-      descriptor bindingArg0: VulkanSurfaceDescriptor
+      replacement bindingArg0: VulkanSurfaceReplacement
     ) async throws {
       try await nativeUnit { raw, arena, completion, diagnostic in
         mln_render_session_set_vulkan_surface_target(

@@ -47,6 +47,7 @@ class MaplibreNativeC(ConanFile):
             "Emscripten": "emscripten",
         }
         architectures = {
+            "x86": "x86",
             "x86_64": "x64",
             "armv8": "arm64",
             "armv7": "arm",
@@ -85,13 +86,6 @@ class MaplibreNativeC(ConanFile):
             raise ConanInvalidConfiguration(f"No native archive for {key}") from None
 
     def validate(self):
-        if (
-            self.settings.os == "Windows"
-            and self.settings.get_safe("compiler.runtime") != "static"
-        ):
-            raise ConanInvalidConfiguration(
-                "Windows archives require -s compiler.runtime=static"
-            )
         self._source()
 
     def _libraries(self):
@@ -127,6 +121,16 @@ class MaplibreNativeC(ConanFile):
                 src=os.path.join(self.build_folder, "lib"),
                 dst=os.path.join(self.package_folder, "lib"),
             )
+        # An executable that links the archive imports the Visual C++ runtime,
+        # which a consumer deploys from here.
+        if self.settings.os == "Windows":
+            for pattern in ("vcruntime140*.dll", "msvcp140*.dll"):
+                copy(
+                    self,
+                    pattern,
+                    src=os.path.join(self.build_folder, "bin"),
+                    dst=os.path.join(self.package_folder, "bin"),
+                )
 
     def package_info(self):
         self.cpp_info.set_property("cmake_file_name", "maplibre-native-c")
@@ -155,12 +159,12 @@ class MaplibreNativeC(ConanFile):
                 ),
             )
         )
-        self.cpp_info.system_libs = descriptor["staticLinkLibraries"]
+        self.cpp_info.system_libs = descriptor["link"]["libraries"]
         # The Rust platform archive unwinds through libgcc_s on glibc, which a
         # C consumer's compiler driver need not link.
         if self.settings.os == "Linux" and self.options.libc == "gnu":
             self.cpp_info.system_libs.append("gcc_s")
-        self.cpp_info.frameworks = descriptor["staticLinkFrameworks"]
+        self.cpp_info.frameworks = descriptor["link"]["frameworks"]
         # The archive's pkg-config file carries Emscripten's compile flags;
         # its installed header directory is supplied by Conan instead.
         if self.settings.os == "Emscripten":

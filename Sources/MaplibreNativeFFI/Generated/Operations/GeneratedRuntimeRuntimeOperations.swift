@@ -4,7 +4,7 @@ internal import MaplibreNativeC
 import Foundation
 
 public extension RuntimeHandle {
-  /// Stops event delivery and retires the previous handler.
+  /// Stops sending the events of the runtime and its maps to a callback.
   ///
   /// See `mln_runtime_clear_event_handler` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -19,7 +19,7 @@ public extension RuntimeHandle {
     }
   }
 
-  /// Clears the runtime-scoped outgoing HTTP header transform.
+  /// Stops adding headers to the runtime's HTTP requests.
   ///
   /// See `mln_runtime_clear_http_header_transform` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -34,7 +34,8 @@ public extension RuntimeHandle {
     }
   }
 
-  /// Clears the runtime-scoped network resource provider.
+  /// Removes the runtime's resource provider, so the library loads every
+  /// request itself.
   ///
   /// See `mln_runtime_clear_resource_provider` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -49,7 +50,7 @@ public extension RuntimeHandle {
     }
   }
 
-  /// Clears the runtime-scoped URL transform for network resources.
+  /// Stops rewriting the URLs of the runtime's network requests.
   ///
   /// See `mln_runtime_clear_resource_transform` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -66,21 +67,32 @@ public extension RuntimeHandle {
 
   /// Creates a runtime.
   ///
+  /// A runtime holds maps and the resource loading, cache, and offline regions
+  /// that they share. In a browser, create runtimes on a Web Worker, not on the
+  /// main thread.
+  ///
   /// See `mln_runtime_create` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
-  static func create(options bindingArg0: RuntimeOptions) throws
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidArgument` when the cache database file that `options`
+  ///   names can't be opened or created.
+  static func create(options bindingArg0: RuntimeOptions? = nil) throws
     -> RuntimeHandle
   {
     var value0: mln_runtime = 0
     return try MaplibreNativeFFI
       .nativeInvoke { _, arena, diagnostic in try mln_runtime_create(
-        arena.store(bindingArg0.nativeValue(arena: arena)),
+        bindingArg0.map { try arena.store($0.nativeValue(arena: arena)) },
         &value0,
         diagnostic
       ) } result: { try RuntimeHandle(adopting: value0) }
   }
 
-  /// Consumes a runtime handle without observing its asynchronous retirement.
+  /// Releases a runtime in any state, without waiting.
+  ///
+  /// The runtime finishes its teardown after its maps are released.
   ///
   /// See `mln_runtime_dispose` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -88,29 +100,18 @@ public extension RuntimeHandle {
     try nativeClose { raw, diagnostic in mln_runtime_dispose(raw, diagnostic) }
   }
 
-  /// Reports which runtime-scoped event types this runtime queues.
+  /// Releases a runtime.
   ///
-  /// See `mln_runtime_get_event_mask` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
-  func getEventMask() throws -> RuntimeEventFlag {
-    var value0: mln_runtime_event_flags = 0
-    return try nativeInvoke { raw, _, diagnostic in mln_runtime_get_event_mask(
-      raw,
-      &value0,
-      diagnostic
-    ) } result: { RuntimeEventFlag(rawValue: value0) }
-  }
-
-  /// Starts release of a runtime after checking its children.
+  /// Release the runtime's maps first.
   ///
   /// See `mln_runtime_release` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
-  func close() async throws {
-    guard let future = try startClose() else { return }
+  func release() async throws {
+    guard let future = try startRelease() else { return }
     try await future.value()
   }
 
-  internal func startClose() throws -> NativeFuture<Void>? {
+  internal func startRelease() throws -> NativeFuture<Void>? {
     try nativeStartClose { raw, completion, diagnostic in mln_runtime_release(
       raw,
       completion,
@@ -118,26 +119,26 @@ public extension RuntimeHandle {
     ) }
   }
 
-  /// Starts a MapLibre ambient cache maintenance operation for this runtime.
+  /// Runs a maintenance action on the runtime's cache database.
   ///
-  /// See `mln_runtime_run_ambient_cache_operation` in the
+  /// See `mln_runtime_run_cache_database_operation` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
-  func runAmbientCacheOperation(
-    _ bindingArg0: AmbientCacheOperation
+  func runCacheDatabaseOperation(
+    _ bindingArg0: CacheDatabaseOperation
   ) async throws {
     try await nativeUnit { raw, _, completion, diagnostic in
-      mln_runtime_run_ambient_cache_operation(
+      mln_runtime_run_cache_database_operation(
         raw,
-        mln_ambient_cache_operation(rawValue: bindingArg0.rawValue),
+        mln_cache_database_operation(rawValue: bindingArg0.rawValue),
         completion,
         diagnostic
       )
     }
   }
 
-  /// Selects how runtime and map events reach the host. Map events arrive on
-  /// the runtime's native scheduler thread, and offline events may arrive on a
-  /// MapLibre worker thread.
+  /// Sends the events of the runtime and its maps to a callback.
+  ///
+  /// The callback replaces the one set before.
   ///
   /// See `mln_runtime_set_event_handler` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -155,23 +156,20 @@ public extension RuntimeHandle {
     }
   }
 
-  /// Selects which runtime-scoped event types this runtime queues.
+  /// Adds headers to the runtime's HTTP requests.
   ///
-  /// See `mln_runtime_set_event_mask` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
-  func setEventMask(_ bindingArg0: RuntimeEventFlag) throws {
-    try nativeInvoke { raw, _, diagnostic in mln_runtime_set_event_mask(
-      raw,
-      bindingArg0.rawValue,
-      diagnostic
-    ) }
-  }
-
-  /// Registers or replaces the runtime-scoped outgoing HTTP header transform.
-  /// The callback runs synchronously on a MapLibre worker or network thread.
+  /// The transform replaces the one set before. In a browser or on OpenHarmony,
+  /// serve the requests with `RuntimeHandle.setResourceProvider()` instead.
+  ///
+  /// Runs on a library thread.
   ///
   /// See `mln_runtime_set_http_header_transform` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.unsupported` when the library runs in a browser or on
+  ///   OpenHarmony.
   @discardableResult
   func setHttpHeaderTransform(_ bindingArg0: HttpHeaderTransform) async throws
     -> CommandCompletion
@@ -186,7 +184,10 @@ public extension RuntimeHandle {
     }
   }
 
-  /// Starts a change to this runtime's maximum ambient cache size.
+  /// Limits the size of the runtime's ambient cache.
+  ///
+  /// `size` is in bytes. Offline regions don't count toward it. It defaults to
+  /// 50 MB, or to 0 in the browser when the runtime has no cache file.
   ///
   /// See `mln_runtime_set_maximum_ambient_cache_size` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -201,8 +202,11 @@ public extension RuntimeHandle {
     }
   }
 
-  /// Registers or replaces a runtime-scoped network resource provider. The
-  /// callback runs synchronously on a MapLibre thread.
+  /// Serves the runtime's network requests through a callback.
+  ///
+  /// The provider receives the network requests that its routes match, and the
+  /// library loads the rest as usual. A provider can serve URL schemes that the
+  /// library can't load itself. The provider replaces the one set before.
   ///
   /// See `mln_runtime_set_resource_provider` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -220,8 +224,9 @@ public extension RuntimeHandle {
     }
   }
 
-  /// Registers or updates a runtime-scoped URL transform for network resources.
-  /// The callback runs on a MapLibre network thread.
+  /// Rewrites the URLs of the runtime's network requests.
+  ///
+  /// The transform replaces the one set before.
   ///
   /// See `mln_runtime_set_resource_transform` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).

@@ -3,12 +3,12 @@
 internal import MaplibreNativeC
 import Foundation
 
-/// One caller-owned Metal texture of a borrowed texture ring.
+/// A Metal texture of a borrowed ring.
 ///
 /// See `mln_metal_borrowed_texture` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
 public struct MetalBorrowedTexture: Equatable, Hashable, Sendable {
-  /// Borrowed `id<MTLTexture>` / `MTL::Texture*`. Required.
+  /// Your MTLTexture.
   public var texture: NativePointer
   public init(texture: NativePointer) {
     self.texture = texture
@@ -28,44 +28,40 @@ public struct MetalBorrowedTexture: Equatable, Hashable, Sendable {
   }
 }
 
-/// Metal attachment options for a borrowed texture target.
+/// A ring of your Metal textures, for `MapHandle.attachMetalBorrowedTexture()`.
+///
+/// `logical_size` sets the map's size. `physical_width` and `physical_height`
+/// give the textures' size in pixels, which is usually `logical_size` times the
+/// map's scale factor. The textures must all have that size, one device, one
+/// pixel format, one sample, and MTLTextureUsageRenderTarget. The ring holds up
+/// to `textureRingMaxDepth` distinct textures.
+///
+/// The session uses the textures until a replacement or release of the target
+/// completes, a detach or release of the session completes, or an abandon of it
+/// returns.
 ///
 /// See `mln_metal_borrowed_texture_descriptor` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
 public struct MetalBorrowedTextureDescriptor: Equatable, Hashable, Sendable {
-  /// Logical texture extent. Required. physical_width and physical_height give
-  /// the texture's size. A scale_factor that differs from the map's is accepted
-  /// and logged as a warning.
-  public var extent: LogicalExtent
-  /// Physical texture width in device pixels. Required.
+  public var logicalSize: LogicalSize
   public var physicalWidth: UInt32
-  /// Physical texture height in device pixels. Required.
   public var physicalHeight: UInt32
-  /// The ring's textures, one per slot, in slot order. Required.
   public var textures: [MetalBorrowedTexture]
+  /// Your MTLCommandQueue on the textures' device, or null for a queue of the
+  /// session's own. With your queue, frames can use `GpuSyncKind.queueOrder`.
+  public var commandQueue: NativePointer
   public init(
-    extent: LogicalExtent,
+    logicalSize: LogicalSize,
     physicalWidth: UInt32,
     physicalHeight: UInt32,
-    textures: [MetalBorrowedTexture]
+    textures: [MetalBorrowedTexture],
+    commandQueue: NativePointer = .null
   ) {
-    self.extent = extent
+    self.logicalSize = logicalSize
     self.physicalWidth = physicalWidth
     self.physicalHeight = physicalHeight
     self.textures = textures
-  }
-
-  init(
-    raw: mln_metal_borrowed_texture_descriptor,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    extent = LogicalExtent(raw: raw.extent)
-    physicalWidth = raw.physical_width
-    physicalHeight = raw.physical_height
-    textures = try NativeInputArena.copyArray(
-      raw.textures,
-      count: Int(raw.texture_count)
-    ).map { MetalBorrowedTexture(raw: $0) }
+    self.commandQueue = commandQueue
   }
 
   func nativeValue(arena: NativeInputArena) throws
@@ -73,7 +69,49 @@ public struct MetalBorrowedTextureDescriptor: Equatable, Hashable, Sendable {
   {
     var raw = mln_metal_borrowed_texture_descriptor()
     raw.size = UInt32(MemoryLayout<mln_metal_borrowed_texture_descriptor>.size)
-    raw.extent = extent.nativeValue()
+    raw.logical_size = logicalSize.nativeValue()
+    raw.physical_width = physicalWidth
+    raw.physical_height = physicalHeight
+    raw.textures = arena.array(textures.map { $0.nativeValue() })
+    raw.texture_count = try NativeInputArena.count(textures.count)
+    raw.command_queue = commandQueue.unsafeMutableRawPointer
+    return raw
+  }
+}
+
+/// New Metal textures for a borrowed ring, for
+/// `RenderSessionHandle.setMetalBorrowedTextureTarget()`.
+///
+/// The members and the textures follow the rules of
+/// `MetalBorrowedTextureDescriptor`. The ring keeps its depth, device, and
+/// command queue, so give it as many textures as it attached with, on the same
+/// device.
+///
+/// See `mln_metal_borrowed_texture_replacement` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
+public struct MetalBorrowedTextureReplacement: Equatable, Hashable, Sendable {
+  public var logicalSize: LogicalSize
+  public var physicalWidth: UInt32
+  public var physicalHeight: UInt32
+  public var textures: [MetalBorrowedTexture]
+  public init(
+    logicalSize: LogicalSize,
+    physicalWidth: UInt32,
+    physicalHeight: UInt32,
+    textures: [MetalBorrowedTexture]
+  ) {
+    self.logicalSize = logicalSize
+    self.physicalWidth = physicalWidth
+    self.physicalHeight = physicalHeight
+    self.textures = textures
+  }
+
+  func nativeValue(arena: NativeInputArena) throws
+    -> mln_metal_borrowed_texture_replacement
+  {
+    var raw = mln_metal_borrowed_texture_replacement()
+    raw.size = UInt32(MemoryLayout<mln_metal_borrowed_texture_replacement>.size)
+    raw.logical_size = logicalSize.nativeValue()
     raw.physical_width = physicalWidth
     raw.physical_height = physicalHeight
     raw.textures = arena.array(textures.map { $0.nativeValue() })
@@ -82,86 +120,34 @@ public struct MetalBorrowedTextureDescriptor: Equatable, Hashable, Sendable {
   }
 }
 
-/// Metal attachment options for an owned texture target.
-///
-/// See `mln_metal_owned_texture_descriptor` in the
-/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
-public struct MetalOwnedTextureDescriptor: Equatable, Hashable, Sendable {
-  /// Logical texture extent. Required. A scale_factor that differs from the
-  /// map's is accepted and logged as a warning.
-  public var extent: LogicalExtent
-  /// Metal backend context. device is required.
-  public var context: MetalContextDescriptor
-  /// Backend-native MTLPixelFormat value of the ring's textures: either
-  /// MTLPixelFormatRGBA8Unorm or MTLPixelFormatBGRA8Unorm. Required. Readback
-  /// returns RGBA8 for either format.
-  public var pixelFormat: UInt64
-  public init(
-    extent: LogicalExtent,
-    context: MetalContextDescriptor = .init(),
-    pixelFormat: UInt64
-  ) {
-    self.extent = extent
-    self.context = context
-    self.pixelFormat = pixelFormat
-  }
-
-  init(raw: mln_metal_owned_texture_descriptor) {
-    extent = LogicalExtent(raw: raw.extent)
-    context = MetalContextDescriptor(raw: raw.context)
-    pixelFormat = raw.pixel_format
-  }
-
-  func nativeValue() -> mln_metal_owned_texture_descriptor {
-    var raw = mln_metal_owned_texture_descriptor()
-    raw.size = UInt32(MemoryLayout<mln_metal_owned_texture_descriptor>.size)
-    raw.extent = extent.nativeValue()
-    raw.context = context.nativeValue()
-    raw.pixel_format = pixelFormat
-    return raw
-  }
-}
-
-/// Metal frame acquired from a texture ring.
+/// The Metal texture of an acquired frame.
 ///
 /// See `mln_metal_texture_frame` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
 public struct MetalTextureFrame: Equatable, Hashable, Sendable {
-  /// Session generation that produced this frame.
-  public var generation: UInt64
-  /// Physical Metal texture width in device pixels.
   public var width: UInt32
-  /// Physical Metal texture height in device pixels.
   public var height: UInt32
-  /// UI-to-device pixel scale used for this frame.
   public var scaleFactor: Double
-  /// Opaque identity of this frame.
-  public var frameId: UInt64
-  /// Ring slot that holds this frame. For a borrowed target, the index of its
-  /// texture in the descriptor's textures array.
+  /// The texture's index in the descriptor's `textures`.
   public var slot: UInt32
-  /// Borrowed `id<MTLTexture>` / `MTL::Texture*`. Valid until frame release.
+  /// The MTLTexture.
   public var texture: NativePointer
-  /// Borrowed `id<MTLDevice>` / `MTL::Device*`. Valid until frame release.
+  /// The texture's MTLDevice.
   public var device: NativePointer
-  /// Backend-native pixel format value. Metal uses MTLPixelFormat.
+  /// The texture's MTLPixelFormat.
   public var pixelFormat: UInt64
   public init(
-    generation: UInt64 = 0,
     width: UInt32 = 0,
     height: UInt32 = 0,
     scaleFactor: Double = 0,
-    frameId: UInt64 = 0,
     slot: UInt32 = 0,
     texture: NativePointer = .null,
     device: NativePointer = .null,
     pixelFormat: UInt64 = 0
   ) {
-    self.generation = generation
     self.width = width
     self.height = height
     self.scaleFactor = scaleFactor
-    self.frameId = frameId
     self.slot = slot
     self.texture = texture
     self.device = device
@@ -169,11 +155,9 @@ public struct MetalTextureFrame: Equatable, Hashable, Sendable {
   }
 
   init(raw: mln_metal_texture_frame) {
-    generation = raw.generation
     width = raw.width
     height = raw.height
     scaleFactor = raw.scale_factor
-    frameId = raw.frame_id
     slot = raw.slot
     texture = NativePointer(bitPattern: unsafeBitCast(
       raw.texture,
@@ -184,12 +168,12 @@ public struct MetalTextureFrame: Equatable, Hashable, Sendable {
   }
 }
 
-/// One caller-owned OpenGL texture of a borrowed texture ring.
+/// An OpenGL texture of a borrowed ring.
 ///
 /// See `mln_open_gl_borrowed_texture` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
 public struct OpenGlBorrowedTexture: Equatable, Hashable, Sendable {
-  /// Borrowed OpenGL texture object name. Required.
+  /// Your texture name.
   public var texture: UInt32
   public init(texture: UInt32) {
     self.texture = texture
@@ -206,55 +190,43 @@ public struct OpenGlBorrowedTexture: Equatable, Hashable, Sendable {
   }
 }
 
-/// OpenGL attachment options for a borrowed texture target.
+/// A ring of your OpenGL textures, for
+/// `MapHandle.attachOpenGlBorrowedTexture()`.
+///
+/// `logical_size` sets the map's size. `physical_width` and `physical_height`
+/// give the textures' size in pixels, which is usually `logical_size` times the
+/// map's scale factor. The context must use `OpenGlContextOwnership.shared`.
+/// Each texture must be in your context's share group, with storage of that
+/// size. The ring holds up to `textureRingMaxDepth` distinct textures.
+///
+/// The session uses the textures until a replacement or release of the target
+/// completes, a detach or release of the session completes, or an abandon of it
+/// returns.
 ///
 /// See `mln_open_gl_borrowed_texture_descriptor` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
 public struct OpenGlBorrowedTextureDescriptor: Equatable, Hashable, Sendable {
-  /// Logical texture extent. Required. physical_width and physical_height give
-  /// the texture's size. A scale_factor that differs from the map's is accepted
-  /// and logged as a warning.
-  public var extent: LogicalExtent
-  /// Physical texture width in device pixels. Required.
+  public var logicalSize: LogicalSize
   public var physicalWidth: UInt32
-  /// Physical texture height in device pixels. Required.
   public var physicalHeight: UInt32
-  /// Borrowed OpenGL context provider data. The textures must belong to this
-  /// context or a context in the same share group.
   public var context: OpenGlContextDescriptor
-  /// The ring's textures, one per slot, in slot order. Required.
   public var textures: [OpenGlBorrowedTexture]
-  /// OpenGL texture target of every texture. Required: GL_TEXTURE_2D.
+  /// The textures' target. It must be GL_TEXTURE_2D.
   public var target: UInt32
   public init(
-    extent: LogicalExtent,
+    logicalSize: LogicalSize,
     physicalWidth: UInt32,
     physicalHeight: UInt32,
     context: OpenGlContextDescriptor,
     textures: [OpenGlBorrowedTexture],
     target: UInt32
   ) {
-    self.extent = extent
+    self.logicalSize = logicalSize
     self.physicalWidth = physicalWidth
     self.physicalHeight = physicalHeight
     self.context = context
     self.textures = textures
     self.target = target
-  }
-
-  init(
-    raw: mln_open_gl_borrowed_texture_descriptor,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    extent = LogicalExtent(raw: raw.extent)
-    physicalWidth = raw.physical_width
-    physicalHeight = raw.physical_height
-    context = try OpenGlContextDescriptor(raw: raw.context)
-    textures = try NativeInputArena.copyArray(
-      raw.textures,
-      count: Int(raw.texture_count)
-    ).map { OpenGlBorrowedTexture(raw: $0) }
-    target = raw.target
   }
 
   func nativeValue(arena: NativeInputArena) throws
@@ -263,7 +235,7 @@ public struct OpenGlBorrowedTextureDescriptor: Equatable, Hashable, Sendable {
     var raw = mln_open_gl_borrowed_texture_descriptor()
     raw
       .size = UInt32(MemoryLayout<mln_open_gl_borrowed_texture_descriptor>.size)
-    raw.extent = extent.nativeValue()
+    raw.logical_size = logicalSize.nativeValue()
     raw.physical_width = physicalWidth
     raw.physical_height = physicalHeight
     raw.context = try context.nativeValue(arena: arena)
@@ -274,125 +246,96 @@ public struct OpenGlBorrowedTextureDescriptor: Equatable, Hashable, Sendable {
   }
 }
 
-/// OpenGL attachment options for an owned texture target.
+/// New OpenGL textures for a borrowed ring, for
+/// `RenderSessionHandle.setOpenGlBorrowedTextureTarget()`.
 ///
-/// See `mln_open_gl_owned_texture_descriptor` in the
+/// The members and the textures follow the rules of
+/// `OpenGlBorrowedTextureDescriptor`. The ring keeps its depth, context, and
+/// texture target, so give it as many textures as it attached with, in the same
+/// share group.
+///
+/// See `mln_open_gl_borrowed_texture_replacement` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
-public struct OpenGlOwnedTextureDescriptor: Equatable, Hashable, Sendable {
-  /// Logical texture extent. Required. A scale_factor that differs from the
-  /// map's is accepted and logged as a warning.
-  public var extent: LogicalExtent
-  /// Borrowed OpenGL context provider data. Shared ownership creates a context
-  /// whose texture frames the host can acquire. Dedicated EGL, WGL, or
-  /// transferred WebGL ownership creates a private core-worker context for CPU
-  /// readback.
-  public var context: OpenGlContextDescriptor
-  public init(extent: LogicalExtent, context: OpenGlContextDescriptor) {
-    self.extent = extent
-    self.context = context
-  }
-
-  init(
-    raw: mln_open_gl_owned_texture_descriptor,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    extent = LogicalExtent(raw: raw.extent)
-    context = try OpenGlContextDescriptor(raw: raw.context)
+public struct OpenGlBorrowedTextureReplacement: Equatable, Hashable, Sendable {
+  public var logicalSize: LogicalSize
+  public var physicalWidth: UInt32
+  public var physicalHeight: UInt32
+  public var textures: [OpenGlBorrowedTexture]
+  public init(
+    logicalSize: LogicalSize,
+    physicalWidth: UInt32,
+    physicalHeight: UInt32,
+    textures: [OpenGlBorrowedTexture]
+  ) {
+    self.logicalSize = logicalSize
+    self.physicalWidth = physicalWidth
+    self.physicalHeight = physicalHeight
+    self.textures = textures
   }
 
   func nativeValue(arena: NativeInputArena) throws
-    -> mln_open_gl_owned_texture_descriptor
+    -> mln_open_gl_borrowed_texture_replacement
   {
-    var raw = mln_open_gl_owned_texture_descriptor()
-    raw.size = UInt32(MemoryLayout<mln_open_gl_owned_texture_descriptor>.size)
-    raw.extent = extent.nativeValue()
-    raw.context = try context.nativeValue(arena: arena)
+    var raw = mln_open_gl_borrowed_texture_replacement()
+    raw
+      .size = UInt32(MemoryLayout<mln_open_gl_borrowed_texture_replacement>
+        .size)
+    raw.logical_size = logicalSize.nativeValue()
+    raw.physical_width = physicalWidth
+    raw.physical_height = physicalHeight
+    raw.textures = arena.array(textures.map { $0.nativeValue() })
+    raw.texture_count = try NativeInputArena.count(textures.count)
     return raw
   }
 }
 
-/// OpenGL frame acquired from a texture ring.
+/// The OpenGL texture of an acquired frame.
 ///
 /// See `mln_open_gl_texture_frame` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
 public struct OpenGlTextureFrame: Equatable, Hashable, Sendable {
-  /// Session generation that produced this frame.
-  public var generation: UInt64
-  /// Physical OpenGL texture width in device pixels.
   public var width: UInt32
-  /// Physical OpenGL texture height in device pixels.
   public var height: UInt32
-  /// UI-to-device pixel scale used for this frame.
   public var scaleFactor: Double
-  /// Opaque identity of this frame.
-  public var frameId: UInt64
-  /// Ring slot that holds this frame. For a borrowed target, the index of its
-  /// texture in the descriptor's textures array.
+  /// The texture's index in the descriptor's `textures`.
   public var slot: UInt32
-  /// Borrowed OpenGL texture object name. Valid until frame release.
   public var texture: UInt32
-  /// OpenGL texture target. GL_TEXTURE_2D is the expected target.
   public var target: UInt32
-  /// OpenGL internal format, such as GL_RGBA8. Zero for a borrowed texture,
-  /// whose format the host chose.
-  public var internalFormat: UInt32
-  /// OpenGL pixel format, such as GL_RGBA. Zero for a borrowed texture.
-  public var format: UInt32
-  /// OpenGL pixel type, such as GL_UNSIGNED_BYTE. Zero for a borrowed texture.
-  public var type: UInt32
   public init(
-    generation: UInt64 = 0,
     width: UInt32 = 0,
     height: UInt32 = 0,
     scaleFactor: Double = 0,
-    frameId: UInt64 = 0,
     slot: UInt32 = 0,
     texture: UInt32 = 0,
-    target: UInt32 = 0,
-    internalFormat: UInt32 = 0,
-    format: UInt32 = 0,
-    type: UInt32 = 0
+    target: UInt32 = 0
   ) {
-    self.generation = generation
     self.width = width
     self.height = height
     self.scaleFactor = scaleFactor
-    self.frameId = frameId
     self.slot = slot
     self.texture = texture
     self.target = target
-    self.internalFormat = internalFormat
-    self.format = format
-    self.type = type
   }
 
   init(raw: mln_open_gl_texture_frame) {
-    generation = raw.generation
     width = raw.width
     height = raw.height
     scaleFactor = raw.scale_factor
-    frameId = raw.frame_id
     slot = raw.slot
     texture = raw.texture
     target = raw.target
-    internalFormat = raw.internal_format
-    format = raw.format
-    type = raw.type
   }
 }
 
-/// CPU image readback metadata for a texture target frame.
+/// The layout of the pixels that `RenderSessionHandle.readTexture()` reads.
 ///
 /// See `mln_texture_image_info` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
 public struct TextureImageInfo: Equatable, Hashable, Sendable {
-  /// Physical image width in device pixels.
   public var width: UInt32
-  /// Physical image height in device pixels.
   public var height: UInt32
-  /// Bytes per image row.
+  /// The bytes from the start of one row to the start of the next.
   public var stride: UInt32
-  /// Required output buffer byte length.
   public var byteLength: Int
   public init(
     width: UInt32 = 0,
@@ -414,12 +357,13 @@ public struct TextureImageInfo: Equatable, Hashable, Sendable {
   }
 }
 
-/// Texture readback.
+/// The pixels that `RenderSessionHandle.readTexture()` reads.
 ///
 /// See `mln_texture_readback_result` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
 public struct TextureReadbackResult: Equatable, Hashable, Sendable {
-  /// Pixel bytes.
+  /// Premultiplied RGBA pixels with 8 bits per channel, in rows from top to
+  /// bottom.
   public var data: Data
   public var info: TextureImageInfo
   public init(data: Data = Data(), info: TextureImageInfo = .init()) {
@@ -436,15 +380,14 @@ public struct TextureReadbackResult: Equatable, Hashable, Sendable {
   }
 }
 
-/// One caller-owned Vulkan image of a borrowed texture ring.
+/// A Vulkan image of a borrowed ring.
 ///
 /// See `mln_vulkan_borrowed_texture` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
 public struct VulkanBorrowedTexture: Equatable, Hashable, Sendable {
-  /// Borrowed VkImage. Required.
+  /// Your VkImage.
   public var image: UInt64
-  /// Borrowed VkImageView for image. Required. The view must be a 2D color view
-  /// that matches image and the descriptor's format.
+  /// A 2D VkImageView of `image` with one mip level and one layer.
   public var imageView: UInt64
   public init(image: UInt64, imageView: UInt64) {
     self.image = image
@@ -464,67 +407,49 @@ public struct VulkanBorrowedTexture: Equatable, Hashable, Sendable {
   }
 }
 
-/// Vulkan attachment options for a borrowed texture target.
+/// A ring of your Vulkan images, for `MapHandle.attachVulkanBorrowedTexture()`.
+///
+/// `logical_size` sets the map's size. `physical_width` and `physical_height`
+/// give the images' size in pixels, which is usually `logical_size` times the
+/// map's scale factor. Each image must have that size, `format`, and
+/// VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, and belong to the context's device. The
+/// ring holds up to `textureRingMaxDepth` distinct images.
+///
+/// The session uses the images until a replacement or release of the target
+/// completes, a detach or release of the session completes, or an abandon of it
+/// returns.
 ///
 /// See `mln_vulkan_borrowed_texture_descriptor` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
 public struct VulkanBorrowedTextureDescriptor: Equatable, Hashable, Sendable {
-  /// Logical texture extent. Required. physical_width and physical_height give
-  /// the texture's size. A scale_factor that differs from the map's is accepted
-  /// and logged as a warning.
-  public var extent: LogicalExtent
-  /// Physical image width in device pixels. Required.
+  public var logicalSize: LogicalSize
   public var physicalWidth: UInt32
-  /// Physical image height in device pixels. Required.
   public var physicalHeight: UInt32
-  /// Borrowed Vulkan context. All handles are required.
   public var context: VulkanContextDescriptor
-  /// The ring's images, one per slot, in slot order. Required.
   public var textures: [VulkanBorrowedTexture]
-  /// Backend-native VkFormat value of every image. Required, so
-  /// VK_FORMAT_UNDEFINED is invalid.
+  /// The images' VkFormat.
   public var format: UInt32
-  /// Backend-native VkImageLayout value expected at render-pass begin.
-  public var initialLayout: UInt32
-  /// Backend-native VkImageLayout value left after rendering succeeds, such as
-  /// VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL. Required, so
-  /// VK_IMAGE_LAYOUT_UNDEFINED is invalid.
+  /// The VkImageLayout that each frame leaves its image in.
   public var finalLayout: UInt32
+  public var owner: VulkanImageOwner
   public init(
-    extent: LogicalExtent,
+    logicalSize: LogicalSize,
     physicalWidth: UInt32,
     physicalHeight: UInt32,
     context: VulkanContextDescriptor,
     textures: [VulkanBorrowedTexture],
     format: UInt32,
-    initialLayout: UInt32 = 0,
-    finalLayout: UInt32
+    finalLayout: UInt32,
+    owner: VulkanImageOwner = .init(rawValue: 0)
   ) {
-    self.extent = extent
+    self.logicalSize = logicalSize
     self.physicalWidth = physicalWidth
     self.physicalHeight = physicalHeight
     self.context = context
     self.textures = textures
     self.format = format
-    self.initialLayout = initialLayout
     self.finalLayout = finalLayout
-  }
-
-  init(
-    raw: mln_vulkan_borrowed_texture_descriptor,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    extent = LogicalExtent(raw: raw.extent)
-    physicalWidth = raw.physical_width
-    physicalHeight = raw.physical_height
-    context = VulkanContextDescriptor(raw: raw.context)
-    textures = try NativeInputArena.copyArray(
-      raw.textures,
-      count: Int(raw.texture_count)
-    ).map { VulkanBorrowedTexture(raw: $0) }
-    format = raw.format
-    initialLayout = raw.initial_layout
-    finalLayout = raw.final_layout
+    self.owner = owner
   }
 
   func nativeValue(arena: NativeInputArena) throws
@@ -532,84 +457,116 @@ public struct VulkanBorrowedTextureDescriptor: Equatable, Hashable, Sendable {
   {
     var raw = mln_vulkan_borrowed_texture_descriptor()
     raw.size = UInt32(MemoryLayout<mln_vulkan_borrowed_texture_descriptor>.size)
-    raw.extent = extent.nativeValue()
+    raw.logical_size = logicalSize.nativeValue()
     raw.physical_width = physicalWidth
     raw.physical_height = physicalHeight
     raw.context = context.nativeValue()
     raw.textures = arena.array(textures.map { $0.nativeValue() })
     raw.texture_count = try NativeInputArena.count(textures.count)
     raw.format = format
-    raw.initial_layout = initialLayout
     raw.final_layout = finalLayout
+    raw.owner = mln_vulkan_image_owner(rawValue: owner.rawValue)
     return raw
   }
 }
 
-/// Vulkan attachment options for an owned texture target.
+/// New Vulkan images for a borrowed ring, for
+/// `RenderSessionHandle.setVulkanBorrowedTextureTarget()`.
 ///
-/// See `mln_vulkan_owned_texture_descriptor` in the
+/// The members and the images follow the rules of
+/// `VulkanBorrowedTextureDescriptor`. The ring keeps its depth, context,
+/// `format`, `final_layout`, and `owner`, so give it as many images as it
+/// attached with, in that format, on the same device.
+///
+/// See `mln_vulkan_borrowed_texture_replacement` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
-public struct VulkanOwnedTextureDescriptor: Equatable, Hashable, Sendable {
-  /// Logical texture extent. Required. A scale_factor that differs from the
-  /// map's is accepted and logged as a warning.
-  public var extent: LogicalExtent
-  /// Borrowed Vulkan context. All handles are required.
-  public var context: VulkanContextDescriptor
-  public init(extent: LogicalExtent, context: VulkanContextDescriptor) {
-    self.extent = extent
-    self.context = context
+public struct VulkanBorrowedTextureReplacement: Equatable, Hashable, Sendable {
+  public var logicalSize: LogicalSize
+  public var physicalWidth: UInt32
+  public var physicalHeight: UInt32
+  public var textures: [VulkanBorrowedTexture]
+  public init(
+    logicalSize: LogicalSize,
+    physicalWidth: UInt32,
+    physicalHeight: UInt32,
+    textures: [VulkanBorrowedTexture]
+  ) {
+    self.logicalSize = logicalSize
+    self.physicalWidth = physicalWidth
+    self.physicalHeight = physicalHeight
+    self.textures = textures
   }
 
-  init(raw: mln_vulkan_owned_texture_descriptor) {
-    extent = LogicalExtent(raw: raw.extent)
-    context = VulkanContextDescriptor(raw: raw.context)
-  }
-
-  func nativeValue() -> mln_vulkan_owned_texture_descriptor {
-    var raw = mln_vulkan_owned_texture_descriptor()
-    raw.size = UInt32(MemoryLayout<mln_vulkan_owned_texture_descriptor>.size)
-    raw.extent = extent.nativeValue()
-    raw.context = context.nativeValue()
+  func nativeValue(arena: NativeInputArena) throws
+    -> mln_vulkan_borrowed_texture_replacement
+  {
+    var raw = mln_vulkan_borrowed_texture_replacement()
+    raw
+      .size = UInt32(MemoryLayout<mln_vulkan_borrowed_texture_replacement>.size)
+    raw.logical_size = logicalSize.nativeValue()
+    raw.physical_width = physicalWidth
+    raw.physical_height = physicalHeight
+    raw.textures = arena.array(textures.map { $0.nativeValue() })
+    raw.texture_count = try NativeInputArena.count(textures.count)
     return raw
   }
 }
 
-/// Vulkan frame acquired from a texture ring.
+/// The queue family that a borrowed image goes to after each frame.
+///
+/// With `VulkanImageOwner.external` or `VulkanImageOwner.foreign`, acquire the
+/// image on your side before you read it. You don't need to release it back.
+///
+/// See `mln_vulkan_image_owner` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
+public struct VulkanImageOwner: RawRepresentable, CustomStringConvertible,
+  NativeOpenValue, Equatable, Hashable, Sendable
+{
+  public let rawValue: UInt32
+  public init(rawValue: UInt32) {
+    self.rawValue = rawValue
+  }
+
+  /// The image stays with the queue family of `graphics_queue_family_index`.
+  public static let graphicsQueue: VulkanImageOwner = .init(rawValue: 0)
+  /// Each frame releases the image to VK_QUEUE_FAMILY_EXTERNAL.
+  public static let external: VulkanImageOwner = .init(rawValue: 1)
+  /// Each frame releases the image to VK_QUEUE_FAMILY_FOREIGN_EXT.
+  public static let foreign: VulkanImageOwner = .init(rawValue: 2)
+  public var description: String {
+    switch rawValue {
+    case 0: return "graphicsQueue"
+    case 1: return "external"
+    case 2: return "foreign"
+    default: return "VulkanImageOwner(\(rawValue))"
+    }
+  }
+}
+
+/// The Vulkan image of an acquired frame.
 ///
 /// See `mln_vulkan_texture_frame` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
 public struct VulkanTextureFrame: Equatable, Hashable, Sendable {
-  /// Session generation that produced this frame.
-  public var generation: UInt64
-  /// Physical Vulkan image width in device pixels.
   public var width: UInt32
-  /// Physical Vulkan image height in device pixels.
   public var height: UInt32
-  /// UI-to-device pixel scale used for this frame.
   public var scaleFactor: Double
-  /// Opaque identity of this frame.
-  public var frameId: UInt64
-  /// Ring slot that holds this frame. For a borrowed target, the index of its
-  /// image in the descriptor's textures array.
+  /// The image's index in the descriptor's `textures`.
   public var slot: UInt32
-  /// Borrowed VkImage bit pattern. Valid until frame release.
+  /// The VkImage.
   public var image: UInt64
-  /// Borrowed VkImageView bit pattern. Valid until frame release.
+  /// The VkImageView.
   public var imageView: UInt64
-  /// Borrowed VkDevice. Valid until frame release.
+  /// The image's VkDevice.
   public var device: NativePointer
-  /// Backend-native VkFormat value.
+  /// The image's VkFormat.
   public var format: UInt32
-  /// Backend-native VkImageLayout value that the image is in:
-  /// VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL for a session-owned ring, and the
-  /// descriptor's final_layout for a borrowed one.
+  /// The VkImageLayout that the frame left the image in.
   public var layout: UInt32
   public init(
-    generation: UInt64 = 0,
     width: UInt32 = 0,
     height: UInt32 = 0,
     scaleFactor: Double = 0,
-    frameId: UInt64 = 0,
     slot: UInt32 = 0,
     image: UInt64 = 0,
     imageView: UInt64 = 0,
@@ -617,11 +574,9 @@ public struct VulkanTextureFrame: Equatable, Hashable, Sendable {
     format: UInt32 = 0,
     layout: UInt32 = 0
   ) {
-    self.generation = generation
     self.width = width
     self.height = height
     self.scaleFactor = scaleFactor
-    self.frameId = frameId
     self.slot = slot
     self.image = image
     self.imageView = imageView
@@ -631,11 +586,9 @@ public struct VulkanTextureFrame: Equatable, Hashable, Sendable {
   }
 
   init(raw: mln_vulkan_texture_frame) {
-    generation = raw.generation
     width = raw.width
     height = raw.height
     scaleFactor = raw.scale_factor
-    frameId = raw.frame_id
     slot = raw.slot
     image = raw.image
     imageView = raw.image_view

@@ -4,36 +4,129 @@ internal import MaplibreNativeC
 import Foundation
 
 public extension RenderSessionHandle {
-  /// Starts a feature-extension query against the latest driver state.
+  /// Reads the children of a cluster in a clustered GeoJSON source.
   ///
-  /// See `mln_render_session_query_feature_extensions` in the
+  /// `clusterId` is the "cluster_id" property of a cluster feature. The result
+  /// is a GeoJSON feature collection of the clusters and points that the
+  /// cluster splits into at the next zoom level.
+  ///
+  /// The query reads the source's data from the session's most recent render
+  /// attempt, so a change to the data shows once the session tries to render
+  /// again.
+  ///
+  /// A cluster ID belongs to one version of the source's data. After the data
+  /// changes, feature queries can return IDs from the earlier version until the
+  /// source's tiles reload, and such an ID completes with `Status.notFound` or
+  /// names a different cluster. Query the features again for current IDs.
+  ///
+  /// See `mln_render_session_get_cluster_children` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/query_8h.html).
-  func queryFeatureExtensions(
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the session's most recent render attempt had no
+  ///   source named `sourceId`, or the source has no cluster `clusterId`.
+  /// - `Status.invalidArgument` when the source isn't a GeoJSON source with
+  ///   clustering turned on.
+  func getClusterChildren(
     sourceId bindingArg0: String,
-    feature bindingArg1: String,
-    extension bindingArg2: String,
-    extensionField bindingArg3: String,
-    arguments bindingArg4: String
+    clusterId bindingArg1: UInt32
   ) async throws -> String {
     try await nativeStart(convert: { result in
       try NativeCompletion.string(result)
     }) { raw, arena, completion, diagnostic in
-      mln_render_session_query_feature_extensions(
+      mln_render_session_get_cluster_children(
         raw,
         arena.view(bindingArg0),
-        arena.view(bindingArg1),
-        arena.view(bindingArg2),
-        arena.view(bindingArg3),
-        arena.view(bindingArg4),
+        bindingArg1,
         completion,
         diagnostic
       )
     }
   }
 
-  /// Starts a rendered-feature query against the last frame that the session
-  /// rendered, so render after a camera or style change for a result that
-  /// matches it.
+  /// Reads the zoom level at which a cluster of a clustered GeoJSON source
+  /// splits.
+  ///
+  /// `clusterId` is the "cluster_id" property of a cluster feature. At the
+  /// result's zoom level, the cluster splits into two or more clusters or
+  /// points.
+  ///
+  /// A cluster ID can go out of date as
+  /// `RenderSessionHandle.getClusterChildren()` describes.
+  ///
+  /// See `mln_render_session_get_cluster_expansion_zoom` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/query_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the session's most recent render attempt had no
+  ///   source named `sourceId`, or the source has no cluster `clusterId`.
+  /// - `Status.invalidArgument` when the source isn't a GeoJSON source with
+  ///   clustering turned on.
+  func getClusterExpansionZoom(
+    sourceId bindingArg0: String,
+    clusterId bindingArg1: UInt32
+  ) async throws -> UInt32 {
+    try await nativeStart(convert: { result in try NativeCompletion.value(
+      result,
+      as: UInt32.self
+    )
+    }) { raw, arena, completion, diagnostic in
+      mln_render_session_get_cluster_expansion_zoom(
+        raw,
+        arena.view(bindingArg0),
+        bindingArg1,
+        completion,
+        diagnostic
+      )
+    }
+  }
+
+  /// Reads the points in a cluster of a clustered GeoJSON source.
+  ///
+  /// `clusterId` is the "cluster_id" property of a cluster feature. The result
+  /// is a GeoJSON feature collection of the original point features. It skips
+  /// the first `offset` points and then holds up to `limit` of them, so a
+  /// `limit` of 0 gives an empty collection.
+  ///
+  /// A cluster ID can go out of date as
+  /// `RenderSessionHandle.getClusterChildren()` describes.
+  ///
+  /// See `mln_render_session_get_cluster_leaves` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/query_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the session's most recent render attempt had no
+  ///   source named `sourceId`, or the source has no cluster `clusterId`.
+  /// - `Status.invalidArgument` when the source isn't a GeoJSON source with
+  ///   clustering turned on.
+  func getClusterLeaves(
+    sourceId bindingArg0: String,
+    clusterId bindingArg1: UInt32,
+    limit bindingArg2: UInt32,
+    offset bindingArg3: UInt32
+  ) async throws -> String {
+    try await nativeStart(convert: { result in
+      try NativeCompletion.string(result)
+    }) { raw, arena, completion, diagnostic in
+      mln_render_session_get_cluster_leaves(
+        raw,
+        arena.view(bindingArg0),
+        bindingArg1,
+        bindingArg2,
+        bindingArg3,
+        completion,
+        diagnostic
+      )
+    }
+  }
+
+  /// Finds the features that the session drew in an area of the screen.
+  ///
+  /// The query reads the last frame that the session rendered. A feature that
+  /// several layers draw appears once for each layer.
   ///
   /// See `mln_render_session_query_rendered_features` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/query_8h.html).
@@ -56,8 +149,10 @@ public extension RenderSessionHandle {
     }
   }
 
-  /// Starts a source-feature query against the tiles that the source loaded for
-  /// rendering, which it loads only while a visible layer uses it.
+  /// Finds the features of the source named `sourceId`.
+  ///
+  /// The query covers only the tiles that the source has loaded for the current
+  /// view. A source loads tiles only while a visible layer uses it.
   ///
   /// See `mln_render_session_query_source_features` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/query_8h.html).

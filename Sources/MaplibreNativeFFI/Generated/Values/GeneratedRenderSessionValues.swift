@@ -3,16 +3,13 @@
 internal import MaplibreNativeC
 import Foundation
 
-/// One nonblocking request for a frame.
+/// A demand for one frame.
 ///
 /// See `mln_frame_demand` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
 public struct FrameDemand: Equatable, Hashable, Sendable {
-  /// Frame-demand policy. Zero renders only when a newer map update exists,
-  /// without presenting.
   public var flags: FrameDemandFlag
-  /// Host identity returned with the terminal frame result. Any value except
-  /// the maximum uint64_t value.
+  /// A value of your choice that the demand's frame result carries.
   public var token: UInt64
   public init(flags: FrameDemandFlag = .init(rawValue: 0), token: UInt64 = 0) {
     self.flags = flags
@@ -33,7 +30,11 @@ public struct FrameDemand: Equatable, Hashable, Sendable {
   }
 }
 
-/// Frame-demand policy bits.
+/// How a frame demand behaves.
+///
+/// Without flags, a demand draws a frame when the map changed since the last
+/// one, and otherwise finishes with `RenderResult.noUpdate`. A session with a
+/// surface target shows each frame that it draws.
 ///
 /// See `mln_frame_demand_flag` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
@@ -45,28 +46,46 @@ public struct FrameDemandFlag: OptionSet, NativeOpenValue, Equatable, Hashable,
     self.rawValue = rawValue
   }
 
-  /// Render even when no map update is newer than the last rendered one.
+  /// Draws a frame even when nothing changed since the last one. It can't be
+  /// combined with `FrameDemandFlag.waitForUpdate`.
   public static let force: FrameDemandFlag = .init(rawValue: 1)
-  /// Present the rendered frame on a target that supports presentation. A
-  /// presenting target whose demand clears this bit still renders and keeps
-  /// whatever it presented last. Ignored by targets without presentation.
-  public static let present: FrameDemandFlag = .init(rawValue: 2)
-  /// Without `FrameDemandFlag.force`, a demand that would finish with
-  /// `RenderResult.noUpdate` waits instead, and runs again after the map's next
-  /// update, a target replacement, or an applied resize. A waiting demand holds
-  /// no ring slot. A later demand with the same flags supersedes it, a barrier
-  /// ends its wait with `RenderResult.noUpdate`, and detach, abandon, or the
-  /// quarantine of the ring's last usable slot end it with
-  /// `RenderResult.targetNotReady`. A waiting demand's result can follow the
-  /// results of demands accepted after it. The flag does not pace: a host that
-  /// re-arms a waiting demand as each result arrives renders every update the
-  /// map publishes, and a command that arrives while a frame renders appears in
-  /// a later frame. To show several commands in one frame, submit them in a
-  /// command group, or arm demands once per display frame.
+  /// When the map has nothing new to draw, waits for its next update instead of
+  /// finishing with `RenderResult.noUpdate`.
   public static let waitForUpdate: FrameDemandFlag = .init(rawValue: 4)
 }
 
-/// What abandon did with a session's graphics resources.
+/// Options for creating a frame pacer.
+///
+/// See `mln_frame_pacer_options` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+public struct FramePacerOptions: Equatable, Hashable, Sendable {
+  /// The most frames per second that the pacer demands, greater than zero. The
+  /// pacer skips display refreshes to stay within it. By default, it can demand
+  /// frames at every refresh.
+  public var maximumFramesPerSecond: UInt32?
+  public init(maximumFramesPerSecond: UInt32? = nil) {
+    self.maximumFramesPerSecond = maximumFramesPerSecond
+  }
+
+  init(raw: mln_frame_pacer_options) {
+    maximumFramesPerSecond = raw
+      .fields & MLN_FRAME_PACER_OPTION_MAXIMUM_FRAMES_PER_SECOND
+      .rawValue != 0 ? raw.maximum_frames_per_second : nil
+  }
+
+  func nativeValue() -> mln_frame_pacer_options {
+    var raw = mln_frame_pacer_options()
+    raw.fields = 0
+    raw.size = UInt32(MemoryLayout<mln_frame_pacer_options>.size)
+    if let item = maximumFramesPerSecond {
+      raw.fields |= MLN_FRAME_PACER_OPTION_MAXIMUM_FRAMES_PER_SECOND
+        .rawValue; raw.maximum_frames_per_second = item
+    }
+    return raw
+  }
+}
+
+/// What `RenderSessionHandle.abandon()` did with a session's graphics objects.
 ///
 /// See `mln_render_abandon_disposition` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
@@ -78,9 +97,9 @@ public struct RenderAbandonDisposition: RawRepresentable,
     self.rawValue = rawValue
   }
 
-  /// Abandon destroyed every graphics resource, or none remained.
   public static let clean: RenderAbandonDisposition = .init(rawValue: 0)
-  /// Abandon kept graphics resources that it could not safely destroy.
+  /// It kept some objects that it couldn't destroy safely. They stay allocated
+  /// until the process exits.
   public static let quarantined: RenderAbandonDisposition = .init(rawValue: 1)
   public var description: String {
     switch rawValue {
@@ -91,9 +110,12 @@ public struct RenderAbandonDisposition: RawRepresentable,
   }
 }
 
+/// The outcome of `RenderSessionHandle.abandon()`.
+///
+/// See `mln_render_abandon_result` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
 public struct RenderAbandonResult: Equatable, Hashable, Sendable {
   public var disposition: RenderAbandonDisposition
-  /// Backend resource groups intentionally retained until process exit.
   public var quarantinedResourceCount: UInt32
   public init(
     disposition: RenderAbandonDisposition = .init(rawValue: 0),
@@ -109,38 +131,23 @@ public struct RenderAbandonResult: Equatable, Hashable, Sendable {
   }
 }
 
-/// Terminal result of one frame demand, held by an owned frame-result batch and
-/// copied by `AcquiredFrameHandle.getResult()`.
+/// How one frame demand finished.
 ///
 /// See `mln_render_frame_result` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
 public struct RenderFrameResult: Equatable, Hashable, Sendable {
   public var disposition: RenderResult
   public var token: UInt64
-  /// Generation of the map render update the demand evaluated. When disposition
-  /// is `RenderResult.rendered`, the frame drew that update; compare it with
-  /// `CommandCompletion.renderUpdateGeneration` to find the first frame that
-  /// includes a command.
+  /// The map update that a rendered frame shows. The frame includes a command's
+  /// change when this is at least the command's
+  /// `CommandCompletion.renderUpdateGeneration`.
   public var mapUpdateGeneration: UInt64
-  /// The session's target generation when the demand reached its result. See
-  /// `RenderSessionSnapshot.generation`.
   public var generation: UInt64
-  /// Position of the frame among the frames that the session rendered, counting
-  /// from one. Zero unless disposition is `RenderResult.rendered`.
   public var frameGeneration: UInt64
-  /// Whether the map asked for another frame while it rendered this one, as
-  /// during an ongoing paint transition. Set only when disposition is
-  /// `RenderResult.rendered`, and false for every other outcome. It matches the
-  /// needs_repaint field of `RuntimeEventType.mapRenderFrameFinished`. A camera
-  /// transition does not set it: the map publishes an update for each of the
-  /// transition's frames instead, which a render-if-needed demand renders.
   public var needsRepaint: Bool
-  /// The view that this frame drew, from the transform of the map update that
-  /// it rendered. A host that displays the frame builds its projection with
-  /// `MapProjectionHandle.create()` to place overlays where the frame drew
-  /// their coordinates. Zero, with a size of zero, unless disposition is
-  /// `RenderResult.rendered`.
+  /// The camera and extent that a rendered frame shows.
   public var view: MapView
+  public var mode: RenderMode
   public init(
     disposition: RenderResult = .init(rawValue: 0),
     token: UInt64 = 0,
@@ -148,7 +155,8 @@ public struct RenderFrameResult: Equatable, Hashable, Sendable {
     generation: UInt64 = 0,
     frameGeneration: UInt64 = 0,
     needsRepaint: Bool = false,
-    view: MapView = .init()
+    view: MapView = .init(),
+    mode: RenderMode = .init(rawValue: 0)
   ) {
     self.disposition = disposition
     self.token = token
@@ -157,6 +165,7 @@ public struct RenderFrameResult: Equatable, Hashable, Sendable {
     self.frameGeneration = frameGeneration
     self.needsRepaint = needsRepaint
     self.view = view
+    self.mode = mode
   }
 
   init(raw: mln_render_frame_result) {
@@ -167,10 +176,11 @@ public struct RenderFrameResult: Equatable, Hashable, Sendable {
     frameGeneration = raw.frame_generation
     needsRepaint = raw.needs_repaint
     view = MapView(raw: raw.view)
+    mode = RenderMode(rawValue: raw.mode.rawValue)
   }
 }
 
-/// Terminal disposition of one accepted frame demand.
+/// How a frame demand finished.
 ///
 /// See `mln_render_result` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
@@ -182,89 +192,80 @@ public struct RenderResult: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
-  /// A frame was rendered for acquisition, presentation, or ordered readback.
   public static let rendered: RenderResult = .init(rawValue: 0)
-  /// No newer map update was available, the map had no complete frame to draw,
-  /// or the update extent differed from the target. The map publishes another
-  /// update when it has one. A demand with `FrameDemandFlag.waitForUpdate`
-  /// waits for that update instead, and finishes with this result only when a
-  /// barrier ends its wait.
+  /// The map had nothing new to draw.
   public static let noUpdate: RenderResult = .init(rawValue: 1)
-  /// The target could not produce a frame. The attempt consumes nothing, so a
-  /// later demand with the same flags renders what this one would have. This
-  /// result does not cause a map update, so the host demands again when the
-  /// target can be ready, such as after a paced delay.
+  /// The target couldn't take a frame, such as while a window is hidden or
+  /// destroyed, or after `RenderSessionHandle.releaseTarget()`. Demand a frame
+  /// again later.
   public static let targetNotReady: RenderResult = .init(rawValue: 2)
-  /// A newer demand with the same flags, neither of them forced, replaced this
-  /// demand. A still image's demand is never replaced, and never replaces one.
+  /// A later demand with the same flags replaced this one.
   public static let superseded: RenderResult = .init(rawValue: 3)
+  /// The session failed, and `RenderSessionHandle.getFailure()` reports why.
+  /// Once `RenderSessionHandle.release()` completes, you can attach a new
+  /// session.
+  public static let failed: RenderResult = .init(rawValue: 4)
   public var description: String {
     switch rawValue {
     case 0: return "rendered"
     case 1: return "noUpdate"
     case 2: return "targetNotReady"
     case 3: return "superseded"
+    case 4: return "failed"
     default: return "RenderResult(\(rawValue))"
     }
   }
 }
 
-/// Any-thread render-session snapshot.
+/// The state of a render session at one moment.
 ///
 /// See `mln_render_session_snapshot` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
 public struct RenderSessionSnapshot: Equatable, Hashable, Sendable {
   public var state: RenderSessionState
-  /// Logical extent applied by the driver.
+  /// The target's logical size, and the map's scale factor.
   public var extent: LogicalExtent
-  /// Increases when the session's lifecycle state, target, or applied extent
-  /// changes. An acquired texture frame reports the value it rendered under.
   public var generation: UInt64
-  /// Generation of the latest map render update that the session has seen.
-  public var mapUpdateGeneration: UInt64
-  /// Map render update generation that the latest rendered frame drew. Zero
-  /// before the first frame after attachment or a target replacement.
-  public var renderedUpdateGeneration: UInt64
-  /// Frame generation of the latest rendered frame, zero before the first.
   public var frameGeneration: UInt64
-  /// Acquired frames that the host has not released or discarded.
   public var acquiredFrameCount: UInt32
-  /// True when a map update or an accepted resize arrived after the latest
-  /// rendered frame.
-  public var pendingChanges: Bool
+  /// `Status.ok` until the session fails. Then `Status.targetLost` when it
+  /// failed because it lost its target, or `Status.nativeError` when it failed
+  /// for another reason.
+  public var failureStatus: Status
+  /// Whether the session is attached and has a target to render to. It's false
+  /// from when `RenderSessionHandle.releaseTarget()` completes until you give
+  /// the session a new target.
+  public var hasTarget: Bool
   public init(
     state: RenderSessionState = .init(rawValue: 0),
     extent: LogicalExtent = .init(),
     generation: UInt64 = 0,
-    mapUpdateGeneration: UInt64 = 0,
-    renderedUpdateGeneration: UInt64 = 0,
     frameGeneration: UInt64 = 0,
     acquiredFrameCount: UInt32 = 0,
-    pendingChanges: Bool = false
+    failureStatus: Status = .init(rawValue: 0),
+    hasTarget: Bool = false
   ) {
     self.state = state
     self.extent = extent
     self.generation = generation
-    self.mapUpdateGeneration = mapUpdateGeneration
-    self.renderedUpdateGeneration = renderedUpdateGeneration
     self.frameGeneration = frameGeneration
     self.acquiredFrameCount = acquiredFrameCount
-    self.pendingChanges = pendingChanges
+    self.failureStatus = failureStatus
+    self.hasTarget = hasTarget
   }
 
   init(raw: mln_render_session_snapshot) {
     state = RenderSessionState(rawValue: raw.state.rawValue)
     extent = LogicalExtent(raw: raw.extent)
     generation = raw.generation
-    mapUpdateGeneration = raw.map_update_generation
-    renderedUpdateGeneration = raw.rendered_update_generation
     frameGeneration = raw.frame_generation
     acquiredFrameCount = raw.acquired_frame_count
-    pendingChanges = raw.pending_changes
+    failureStatus = Status(rawValue: raw.failure_status.rawValue)
+    hasTarget = raw.has_target
   }
 }
 
-/// Render-session lifecycle visible in snapshots.
+/// Where a render session is in its life.
 ///
 /// See `mln_render_session_state` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
@@ -280,10 +281,7 @@ public struct RenderSessionState: RawRepresentable, CustomStringConvertible,
   public static let attached: RenderSessionState = .init(rawValue: 2)
   public static let detaching: RenderSessionState = .init(rawValue: 3)
   public static let detached: RenderSessionState = .init(rawValue: 4)
-  /// A frame or driver task failed and the session can no longer render. The
-  /// map reports the failure as `RuntimeEventType.mapRenderError`. A failed
-  /// attach reports it through its completion instead.
-  public static let targetLost: RenderSessionState = .init(rawValue: 5)
+  public static let failed: RenderSessionState = .init(rawValue: 5)
   public static let abandoned: RenderSessionState = .init(rawValue: 6)
   public var description: String {
     switch rawValue {
@@ -291,9 +289,16 @@ public struct RenderSessionState: RawRepresentable, CustomStringConvertible,
     case 2: return "attached"
     case 3: return "detaching"
     case 4: return "detached"
-    case 5: return "targetLost"
+    case 5: return "failed"
     case 6: return "abandoned"
     default: return "RenderSessionState(\(rawValue))"
     }
   }
 }
+
+/// The token of the frame results that a session adds when it renders an image
+/// for `MapHandle.requestStillImage()`. Your own demands can't use it.
+///
+/// See `MLN_FRAME_DEMAND_TOKEN_STILL_IMAGE` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+public let frameDemandTokenStillImage: UInt64 = 18_446_744_073_709_551_615

@@ -4,8 +4,17 @@ internal import MaplibreNativeC
 import Foundation
 
 public extension RenderSessionHandle {
-  /// Irreversibly ends session work and destroys the session's graphics objects
-  /// where that is safe.
+  /// Stops the session right away, without running its pending graphics work.
+  ///
+  /// Use it when the target's graphics objects are going away and a detach
+  /// can't finish first. Pending work completes with `Status.targetLost`, and
+  /// pending frame demands finish with `RenderResult.targetNotReady`. Once the
+  /// call returns, the library no longer uses your graphics objects, and you
+  /// can attach another session to the map. Release the session afterward.
+  ///
+  /// Abandon keeps the session's OpenGL and WebGPU objects until the process
+  /// exits, and reports how many it kept. Detach the session instead to free
+  /// them.
   ///
   /// See `mln_render_session_abandon` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
@@ -19,31 +28,52 @@ public extension RenderSessionHandle {
     ) } result: { RenderAbandonResult(raw: value0) }
   }
 
-  /// Acquires the oldest rendered frame that is not already acquired. The frame
-  /// owns its slot until release. The call is nonblocking.
+  /// Takes the newest rendered frame from the session's texture ring, if one is
+  /// ready.
+  ///
+  /// Older frames that you haven't acquired are dropped, and the session can
+  /// render over a frame before you acquire it. While you hold a frame in every
+  /// texture of the ring, new frames wait until you release one. When no frame
+  /// is ready, it succeeds and writes the null handle.
   ///
   /// See `mln_render_session_acquire_frame` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.unsupported` when the session lacks
+  ///   `RenderSessionCapabilityFlag.frameAcquisition`.
+  /// - `Status.targetLost` or `Status.nativeError`, as
+  ///   `RenderSessionSnapshot.failureStatus` reports, when the session has
+  ///   failed.
+  /// - `Status.invalidState` when you detached, abandoned, released, or
+  ///   disposed the session.
   func acquireFrame() throws -> AcquiredFrameHandle? {
     var value0: mln_acquired_frame = 0
-    return try nativeInvoke(absentOn: MLN_STATUS_NOT_READY) { raw, _, diagnostic in
+    return try nativeInvoke { raw, _, diagnostic in
       mln_render_session_acquire_frame(
         raw,
         &value0,
         diagnostic
       )
-    } result: { try AcquiredFrameHandle(adopting: value0, parent: self) }
+    } result: {
+      guard value0 != 0 else { return nil }
+      return try AcquiredFrameHandle(adopting: value0, parent: self)
+    }
   }
 
-  /// Ends every frame demand that has not started with `RenderResult.noUpdate`
-  /// and completes after earlier driver work has finished. A running demand
-  /// finishes its attempt and ends any wait for a map update or a free slot.
-  /// After completion, a new frame demand is required to render again, except
-  /// that a pending still image submits its next demand itself; see
-  /// `MapHandle.requestStillImage()`.
+  /// Ends the session's pending frame demands and waits for its earlier work.
+  ///
+  /// Frame demands that haven't started, including those that wait for a map
+  /// update, finish with `RenderResult.noUpdate`.
   ///
   /// See `mln_render_session_barrier` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.targetLost` when the session loses its target before the barrier
+  ///   runs.
   func barrier() async throws {
     try await nativeUnit { raw, _, completion, diagnostic in
       mln_render_session_barrier(
@@ -54,10 +84,16 @@ public extension RenderSessionHandle {
     }
   }
 
-  /// Starts asynchronous renderer-data clearing.
+  /// Clears the data that the session's renderer holds, such as loaded tiles,
+  /// and draws the map again.
   ///
   /// See `mln_render_session_clear_data` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.targetLost` when the session loses its target before the work
+  ///   runs.
   func clearData() async throws {
     try await nativeUnit { raw, _, completion, diagnostic in
       mln_render_session_clear_data(
@@ -68,10 +104,52 @@ public extension RenderSessionHandle {
     }
   }
 
-  /// Starts normal graphics-owner teardown and map detachment.
+  /// Asks the session to render a frame.
+  ///
+  /// The frame shows the map commands that you sent before the call, except the
+  /// changes that an open command group holds back.
+  ///
+  /// You can call it once the attach call returns. While the attach runs, the
+  /// demand waits for it to complete. Every demand finishes with one frame
+  /// result that carries its token, and
+  /// `RenderSessionHandle.drainFrameResults()` takes it. A demand without
+  /// `FrameDemandFlag.force` replaces each pending demand with the same flags.
+  ///
+  /// See `mln_render_session_demand_frame` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.targetLost` or `Status.nativeError`, as
+  ///   `RenderSessionSnapshot.failureStatus` reports, when the session has
+  ///   failed.
+  /// - `Status.invalidState` when you detached, abandoned, released, or
+  ///   disposed the session, or discarded a frame from every texture of its
+  ///   ring.
+  func demandFrame(_ bindingArg0: FrameDemand) throws {
+    try nativeInvoke { raw, arena, diagnostic in
+      mln_render_session_demand_frame(
+        raw,
+        arena.store(bindingArg0.nativeValue()),
+        diagnostic
+      )
+    }
+  }
+
+  /// Detaches the session from its map and frees its graphics objects.
+  ///
+  /// Release every acquired frame first. Pending frame demands finish with
+  /// `RenderResult.targetNotReady`. Once the detach completes, the library no
+  /// longer uses your graphics objects, and you can attach another session to
+  /// the map. Release the session afterward.
   ///
   /// See `mln_render_session_detach` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.targetLost` when the session loses its target before the detach
+  ///   runs.
   func detach() async throws {
     try await nativeUnit { raw, _, completion, diagnostic in
       mln_render_session_detach(
@@ -82,40 +160,28 @@ public extension RenderSessionHandle {
     }
   }
 
-  /// Consumes a session in any state and retires it, then runs completion, if
-  /// given, once the host may destroy the target's graphics objects.
+  /// Releases the session in any state, and finishes in the background.
   ///
-  /// See `mln_render_session_dispose` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
-  func close() async throws {
-    guard let future = try startClose() else { return }
-    try await future.value()
-  }
-
-  internal func startClose() throws -> NativeFuture<Void>? {
-    try nativeStartClose { raw, completion, diagnostic in
-      mln_render_session_dispose(
-        raw,
-        completion,
-        diagnostic
-      )
-    }
-  }
-
-  /// Consumes a session in any state and retires it, then runs completion, if
-  /// given, once the host may destroy the target's graphics objects.
+  /// Use it from destructors and finalizers, and
+  /// `RenderSessionHandle.release()` elsewhere. It ends the session as a
+  /// release does, except that it abandons a session whose frames you hold,
+  /// which ends those frames. Keep servicing a session driven by
+  /// `RenderDriverKind.callerGraphicsThread` until
+  /// `RenderSessionHandle.serviceDriverWork()` no longer accepts it.
   ///
   /// See `mln_render_session_dispose` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
   func dispose() throws {
     try nativeClose { raw, diagnostic in mln_render_session_dispose(
       raw,
-      nil,
       diagnostic
     ) }
   }
 
-  /// Drains every currently queued terminal frame result.
+  /// Takes the frame results that the session has queued.
+  ///
+  /// When no result is queued, it succeeds and writes the null handle and an
+  /// empty view.
   ///
   /// See `mln_render_session_drain_frame_results` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
@@ -123,7 +189,7 @@ public extension RenderSessionHandle {
     var value0: mln_render_frame_batch = 0
     var value1 = mln_render_frame_batch_view()
     value1.size = UInt32(MemoryLayout<mln_render_frame_batch_view>.size)
-    return try nativeInvoke(absentOn: MLN_STATUS_NOT_READY) { raw, _, diagnostic in
+    return try nativeInvoke { raw, _, diagnostic in
       mln_render_session_drain_frame_results(
         raw,
         &value0,
@@ -131,19 +197,25 @@ public extension RenderSessionHandle {
         diagnostic
       )
     } result: {
+      guard value0 != 0 else { return [] }
       defer { mln_render_frame_batch_release(value0) }
       return try NativeInputArena.copyStrided(
         value1.results,
         count: value1.result_count,
         stride: value1.result_size
       ) { item, _ in RenderFrameResult(raw: item) }
-    } ?? []
+    }
   }
 
-  /// Starts asynchronous renderer diagnostic-log emission.
+  /// Logs debugging information about the session's renderer.
   ///
   /// See `mln_render_session_dump_debug_logs` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.targetLost` when the session loses its target before the work
+  ///   runs.
   func dumpDebugLogs() async throws {
     try await nativeUnit { raw, _, completion, diagnostic in
       mln_render_session_dump_debug_logs(
@@ -154,7 +226,7 @@ public extension RenderSessionHandle {
     }
   }
 
-  /// Returns the immutable capabilities fixed during attachment.
+  /// Reads what the session supports.
   ///
   /// See `mln_render_session_get_capabilities` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
@@ -170,7 +242,31 @@ public extension RenderSessionHandle {
     } result: { RenderSessionCapabilities(raw: value0) }
   }
 
-  /// Copies the latest render-session snapshot from any native thread.
+  /// Reads the message of the error that made the session fail.
+  ///
+  /// `RenderSessionSnapshot.failureStatus` reports the error's status. The
+  /// message is empty while the session hasn't failed, and doesn't change once
+  /// it fails.
+  ///
+  /// See `mln_render_session_get_failure` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  func getFailure() throws -> String {
+    var bindingText = ""
+    return try nativeInvoke { raw, _, diagnostic in
+      try NativeString
+        .callerSized(&bindingText) { bindingTextStorage, bindingTextCapacity, bindingTextLength in
+          mln_render_session_get_failure(
+            raw,
+            bindingTextStorage,
+            bindingTextCapacity,
+            bindingTextLength,
+            diagnostic
+          )
+        }
+    } result: { bindingText }
+  }
+
+  /// Reads the session's current state.
   ///
   /// See `mln_render_session_get_snapshot` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
@@ -186,10 +282,15 @@ public extension RenderSessionHandle {
     } result: { RenderSessionSnapshot(raw: value0) }
   }
 
-  /// Starts best-effort release of renderer caches.
+  /// Frees memory that the session's renderer can rebuild, such as caches.
   ///
   /// See `mln_render_session_reduce_memory_use` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.targetLost` when the session loses its target before the work
+  ///   runs.
   func reduceMemoryUse() async throws {
     try await nativeUnit { raw, _, completion, diagnostic in
       mln_render_session_reduce_memory_use(
@@ -200,33 +301,87 @@ public extension RenderSessionHandle {
     }
   }
 
-  /// Requests a frame without waiting. Every accepted demand produces one
-  /// terminal result record. Caller-driver sessions require service on the
-  /// graphics thread. Core-worker sessions need no host service.
+  /// Releases the session, detaching it first when it is attached.
   ///
-  /// See `mln_render_session_request_frame` in the
+  /// Pending frame demands finish with `RenderResult.targetNotReady`. Once the
+  /// release completes, the library no longer uses your graphics objects, and
+  /// you can attach another session to the map.
+  ///
+  /// A session driven by `RenderDriverKind.callerGraphicsThread` detaches at
+  /// your next `RenderSessionHandle.serviceDriverWork()`, so keep servicing it
+  /// until the release completes. When the session isn't attached, such as
+  /// while it attaches or after it fails, or when you release or dispose its
+  /// map before that service, the release abandons it as
+  /// `RenderSessionHandle.abandon()` does.
+  ///
+  /// See `mln_render_session_release` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
-  func requestFrame(demand bindingArg0: FrameDemand) throws {
-    try nativeInvoke { raw, arena, diagnostic in
-      mln_render_session_request_frame(
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidState` while you hold one of the session's acquired
+  ///   frames. Release or discard them first.
+  func release() async throws {
+    guard let future = try startRelease() else { return }
+    try await future.value()
+  }
+
+  internal func startRelease() throws -> NativeFuture<Void>? {
+    try nativeStartClose { raw, completion, diagnostic in
+      mln_render_session_release(
         raw,
-        arena.store(bindingArg0.nativeValue()),
+        completion,
         diagnostic
       )
     }
   }
 
-  /// Starts an ordered logical resize of the driver and the map. The driver
-  /// applies the extent in order with its other work, and later driver work
-  /// does not wait for the map. The completion runs after both have applied it
-  /// and the map has published its snapshot. Frames render once a map update
-  /// matches the applied extent; static and tile maps publish that update for
-  /// their next still image.
+  /// Lets go of the session's surface or textures, and keeps the rest of the
+  /// session.
+  ///
+  /// Use it when the platform takes a surface away, such as when your app goes
+  /// to the background. Release every acquired frame first. Frame demands that
+  /// are still pending, and later ones until you give the session a new target,
+  /// finish with `RenderResult.targetNotReady`. Once the release completes, you
+  /// can destroy the old target.
+  ///
+  /// See `mln_render_session_release_target` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.unsupported` when the session renders offscreen or into Android
+  ///   hardware buffers, dmabufs, DXGI shared textures, or IOSurfaces that it
+  ///   allocates.
+  /// - `Status.unsupported` when the target is a WebGL canvas.
+  /// - `Status.targetLost` when the session loses its target before the release
+  ///   runs.
+  func releaseTarget() async throws {
+    try await nativeUnit { raw, _, completion, diagnostic in
+      mln_render_session_release_target(
+        raw,
+        completion,
+        diagnostic
+      )
+    }
+  }
+
+  /// Resizes the session's target and its map.
+  ///
+  /// The session renders at the map's scale factor. Release every acquired
+  /// frame first.
   ///
   /// See `mln_render_session_resize` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.unsupported` when the session renders into a borrowed ring. Give
+  ///   it new textures of the new size instead.
+  /// - `Status.targetLost` when the session loses its target before the resize
+  ///   applies.
   @discardableResult
-  func resize(extent bindingArg0: LogicalExtent) async throws
+  func resize(logicalSize bindingArg0: LogicalSize) async throws
     -> CommandCompletion
   {
     try await nativeCommand { raw, _, completion, diagnostic in
@@ -239,11 +394,16 @@ public extension RenderSessionHandle {
     }
   }
 
-  /// Services every queued item for a caller-graphics-thread driver. The first
-  /// successful service call fixes the session's graphics-thread identity;
-  /// later calls from another native thread return `Status.wrongThread`. The
-  /// target context must be current. Core-worker sessions return
-  /// `Status.invalidState`.
+  /// Runs the session's ready graphics work on your graphics thread.
+  ///
+  /// Use it with `RenderDriverKind.callerGraphicsThread`, and call it from the
+  /// same thread every time. Call it each time
+  /// `RenderSessionAttachOptions.driverWorkWake` is called, even while you
+  /// demand no frames, until a detach, release, or disposal of the session
+  /// finishes. It returns once no work is ready.
+  ///
+  /// It accepts a released or disposed session until that release or disposal
+  /// finishes.
   ///
   /// See `mln_render_session_service_driver_work` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
@@ -255,10 +415,37 @@ public extension RenderSessionHandle {
       )
     }
   }
+
+  /// Sets the frame pacer that demands the session's frames.
+  ///
+  /// At the first display refresh after the session has something new to draw,
+  /// `pacer` demands a frame without flags and with token 0. One pacer can
+  /// serve many sessions. A null `pacer` stops pacing the session. You can call
+  /// it once the attach call returns.
+  ///
+  /// See `mln_render_session_set_frame_pacer` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.targetLost` or `Status.nativeError`, as
+  ///   `RenderSessionSnapshot.failureStatus` reports, when the session has
+  ///   failed.
+  /// - `Status.invalidState` when you attached the session with a redraw wake,
+  ///   or detached, abandoned, released, or disposed it.
+  func setFramePacer(_ bindingArg0: FramePacerHandle? = nil) throws {
+    try nativeInvoke { raw, arena, diagnostic in
+      mln_render_session_set_frame_pacer(
+        raw,
+        bindingArg0.map { arena.use($0.handle) } ?? 0,
+        diagnostic
+      )
+    }
+  }
 }
 
 public extension RenderSessionHandleDiscarding {
-  func resize(extent bindingArg0: LogicalExtent) throws {
+  func resize(logicalSize bindingArg0: LogicalSize) throws {
     try owner.nativeInvoke { raw, _, diagnostic in mln_render_session_resize(
       raw,
       bindingArg0.nativeValue(),

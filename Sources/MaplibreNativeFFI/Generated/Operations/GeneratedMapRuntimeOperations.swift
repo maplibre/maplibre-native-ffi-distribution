@@ -4,24 +4,35 @@ internal import MaplibreNativeC
 import Foundation
 
 public extension RuntimeHandle {
-  /// Starts creation of a map on the runtime.
+  /// Creates a map on `runtime`.
+  ///
+  /// Asynchronous calls on the map before the completion runs wait for it, and
+  /// complete with `Status.invalidState` when creation fails.
   ///
   /// See `mln_runtime_create_map` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
-  func createMap(options bindingArg0: MapOptions) throws -> NewMap {
+  func createMap(options bindingArg0: MapOptions) throws -> MapHandle {
     var value0: mln_map = 0
-    return try nativeAttach(as: NewMap
-      .init)
-    { raw, arena, completion, diagnostic in mln_runtime_create_map(
-      raw,
-      arena.store(bindingArg0.nativeValue()),
-      &value0,
-      completion,
-      diagnostic
-    ) } adopt: { try MapHandle(adopting: value0, parent: self) }
+    return try nativeAttach { raw, arena, completion, diagnostic in
+      mln_runtime_create_map(
+        raw,
+        arena.store(bindingArg0.nativeValue()),
+        &value0,
+        completion,
+        diagnostic
+      )
+    } adopt: { ready in try MapHandle(
+      adopting: value0,
+      parent: self,
+      ready: ready
+    ) }
   }
 
-  /// Starts creating an offline region.
+  /// Creates an offline region in the runtime's cache file.
+  ///
+  /// `metadata` holds any bytes to store with the region, such as its name. The
+  /// region doesn't download until
+  /// `RuntimeHandle.setOfflineRegionDownloadState()` makes its download active.
   ///
   /// See `mln_runtime_create_offline_region` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -42,10 +53,14 @@ public extension RuntimeHandle {
     }
   }
 
-  /// Deletes an offline region.
+  /// Deletes the offline region `regionId` from the runtime's cache file.
   ///
   /// See `mln_runtime_delete_offline_region` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the cache file has no region `regionId`.
   func deleteOfflineRegion(_ bindingArg0: Int64) async throws {
     try await nativeUnit { raw, _, completion, diagnostic in
       mln_runtime_delete_offline_region(
@@ -57,7 +72,9 @@ public extension RuntimeHandle {
     }
   }
 
-  /// Starts getting one offline region by ID.
+  /// Reads the offline region `regionId`.
+  ///
+  /// The result is null when the cache file has no region with that ID.
   ///
   /// See `mln_runtime_get_offline_region` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -82,10 +99,19 @@ public extension RuntimeHandle {
     ) }
   }
 
-  /// Starts getting the current download status for an offline region.
+  /// Reads the download progress of the offline region `regionId`.
+  ///
+  /// While the download is active, the counts cover what it has visited. Once
+  /// it's inactive, they cover every resource the region holds, including those
+  /// that only earlier versions of its style listed, so the completed counts
+  /// can exceed the required counts.
   ///
   /// See `mln_runtime_get_offline_region_status` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the cache file has no region `regionId`.
   func getOfflineRegionStatus(_ bindingArg0: Int64) async throws
     -> OfflineRegionStatus
   {
@@ -101,10 +127,21 @@ public extension RuntimeHandle {
     }
   }
 
-  /// Invalidates cached resources for an offline region.
+  /// Makes maps check each resource of the offline region `regionId` with the
+  /// server before they use it.
+  ///
+  /// The region keeps its resources. Starting its download again fetches the
+  /// invalidated resources for offline use. If the style or a TileJSON document
+  /// is then missing or invalid, the download reports an offline region
+  /// response error and goes on from the stored copy. Resources that the
+  /// current style no longer lists stay in the region until it's deleted.
   ///
   /// See `mln_runtime_invalidate_offline_region` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the cache file has no region `regionId`.
   func invalidateOfflineRegion(_ bindingArg0: Int64) async throws {
     try await nativeUnit { raw, _, completion, diagnostic in
       mln_runtime_invalidate_offline_region(
@@ -116,7 +153,7 @@ public extension RuntimeHandle {
     }
   }
 
-  /// Starts listing the offline regions in the runtime database.
+  /// Lists the offline regions in the runtime's cache file.
   ///
   /// See `mln_runtime_list_offline_regions` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -132,10 +169,22 @@ public extension RuntimeHandle {
     ) }
   }
 
-  /// Starts merging offline regions from another MapLibre offline database.
+  /// Copies the offline regions of another cache file into the runtime's cache
+  /// file.
+  ///
+  /// A region whose definition and metadata match one that the runtime's file
+  /// already has isn't copied again. The result lists the runtime's copy of
+  /// each region in the other file.
   ///
   /// See `mln_runtime_merge_offline_regions` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidArgument` when `sideDatabasePath` isn't a readable
+  ///   database file.
+  /// - `Status.nativeError` when the merge would exceed the tile limit that
+  ///   `RuntimeEventType.offlineRegionTileCountLimitExceeded` describes.
   func mergeOfflineRegions(sideDatabasePath bindingArg0: String) async throws
     -> [OfflineRegionInfo]
   {
@@ -153,10 +202,17 @@ public extension RuntimeHandle {
     }
   }
 
-  /// Sets an offline region's native download state.
+  /// Starts or pauses the download of the offline region `regionId`.
+  ///
+  /// Setting the state that the download already has does nothing. A download
+  /// stops when the runtime closes.
   ///
   /// See `mln_runtime_set_offline_region_download_state` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the cache file has no region `regionId`.
   func setOfflineRegionDownloadState(
     _ bindingArg0: Int64,
     state bindingArg1: OfflineRegionDownloadState
@@ -172,29 +228,42 @@ public extension RuntimeHandle {
     }
   }
 
-  /// Enables or disables runtime events for an offline region.
+  /// Selects the events that the runtime reports about the download of the
+  /// offline region `regionId`.
+  ///
+  /// `events` holds bits of `RuntimeEventFlag.allRuntimeEvents` and replaces
+  /// the region's previous selection. `RuntimeEventFlag.none` stops the
+  /// region's events.
   ///
   /// See `mln_runtime_set_offline_region_observed` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the cache file has no region `regionId`.
   func setOfflineRegionObserved(
     _ bindingArg0: Int64,
-    observed bindingArg1: Bool
+    events bindingArg1: RuntimeEventFlag
   ) async throws {
     try await nativeUnit { raw, _, completion, diagnostic in
       mln_runtime_set_offline_region_observed(
         raw,
         bindingArg0,
-        bindingArg1,
+        bindingArg1.rawValue,
         completion,
         diagnostic
       )
     }
   }
 
-  /// Starts updating opaque binary metadata for an offline region.
+  /// Replaces the metadata of the offline region `regionId`.
   ///
   /// See `mln_runtime_update_offline_region_metadata` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the cache file has no region `regionId`.
   func updateOfflineRegionMetadata(
     _ bindingArg0: Int64,
     metadata bindingArg1: Data

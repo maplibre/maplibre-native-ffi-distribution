@@ -4,7 +4,31 @@ internal import MaplibreNativeC
 import Foundation
 
 public extension MapHandle {
-  /// Submits one atomic relative camera update.
+  /// Moves the camera relative to where it is, as a gesture does.
+  ///
+  /// `delta` can pan the map's content by an offset on the screen, scale the
+  /// zoom, and add to the bearing and pitch. An anchor keeps one screen point
+  /// in place while the scale, bearing, or pitch changes. An anchor needs one
+  /// of those changes, and combines with an offset only when the delta has no
+  /// animation. The function finishes when the map applies the delta, before an
+  /// animation ends.
+  ///
+  /// A delta that replaces an animated one starts from where that animation
+  /// left the camera, so the rest of the replaced change never happens. To
+  /// reach an exact camera, use `MapHandle.updateCamera()`.
+  ///
+  /// A delta in the end phase can carry momentum, which keeps the camera moving
+  /// from the gesture's release velocities and slows it on each rendered frame.
+  /// The gesture lasts until the momentum ends: the snapshot keeps
+  /// `gesture_in_progress` set, and camera events report
+  /// `CameraChangeSource.momentum`. With momentum, `animation` sets only
+  /// `transition_id` and the end handler, which runs when the gesture ends.
+  ///
+  /// A delta in the begin phase, `MapHandle.cancelCameraTransitions()`, or a
+  /// cancellation by that ID stops the momentum. A later command that sets a
+  /// field stops only the parts of the momentum that move that field. On a
+  /// tilted map, the pan moves the map's content the same distance on the
+  /// screen in every direction.
   ///
   /// See `mln_map_apply_camera_delta` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
@@ -22,10 +46,19 @@ public extension MapHandle {
     }
   }
 
-  /// Starts an ordered query for a camera that fits a GeoJSON geometry.
+  /// Computes a camera that fits a GeoJSON geometry in the map's view.
+  ///
+  /// `geometry` is a GeoJSON geometry object with at least one coordinate, not
+  /// a feature. The camera keeps the map's bearing and pitch unless
+  /// `fitOptions` sets them, and its zoom stays within the map's zoom limits.
   ///
   /// See `mln_map_camera_for_geometry` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidArgument` when the padding in `fitOptions` leaves no room
+  ///   for the area.
   func cameraForGeometry(
     _ bindingArg0: String,
     fitOptions bindingArg1: CameraFitOptions? = nil
@@ -43,10 +76,18 @@ public extension MapHandle {
     }
   }
 
-  /// Starts an ordered query for a camera that fits geographic bounds.
+  /// Computes a camera that fits `bounds` in the map's view.
+  ///
+  /// The camera keeps the map's bearing and pitch unless `fitOptions` sets
+  /// them, and its zoom stays within the map's zoom limits.
   ///
   /// See `mln_map_camera_for_lat_lng_bounds` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidArgument` when the padding in `fitOptions` leaves no room
+  ///   for the area.
   func cameraForLatLngBounds(
     _ bindingArg0: LatLngBounds,
     fitOptions bindingArg1: CameraFitOptions? = nil
@@ -64,10 +105,19 @@ public extension MapHandle {
     }
   }
 
-  /// Starts an ordered query for a camera that fits geographic coordinates.
+  /// Computes a camera that fits `coordinates` in the map's view.
+  ///
+  /// `coordinates` must not be empty. The camera keeps the map's bearing and
+  /// pitch unless `fitOptions` sets them, and its zoom stays within the map's
+  /// zoom limits.
   ///
   /// See `mln_map_camera_for_lat_lngs` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidArgument` when the padding in `fitOptions` leaves no room
+  ///   for the area.
   func cameraForLatLngs(
     coordinates bindingArg0: [LatLng],
     fitOptions bindingArg2: CameraFitOptions? = nil
@@ -86,17 +136,40 @@ public extension MapHandle {
     }
   }
 
-  /// Cancels the camera transitions of the commands whose animation carried
-  /// transition_id, and leaves every other transition running.
+  /// Stops every running camera animation where it is.
   ///
-  /// See `mln_map_cancel_camera_transition` in the
+  /// The end handler of each stopped animation reports
+  /// `CameraTransitionOutcome.cancelled`.
+  ///
+  /// See `mln_map_cancel_camera_transitions` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
   @discardableResult
-  func cancelCameraTransition(_ bindingArg0: UInt64) async throws
+  func cancelCameraTransitions() async throws -> CommandCompletion {
+    try await nativeCommand { raw, _, completion, diagnostic in
+      mln_map_cancel_camera_transitions(
+        raw,
+        completion,
+        diagnostic
+      )
+    }
+  }
+
+  /// Stops the running camera animations whose animation options set
+  /// `transitionId`.
+  ///
+  /// Other animations keep running. The end handler of each stopped animation
+  /// reports `CameraTransitionOutcome.cancelled`.
+  ///
+  /// See `mln_map_cancel_camera_transitions_with_id` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
+  @discardableResult
+  func cancelCameraTransitionsWithId(
+    transitionId bindingArg0: UInt64
+  ) async throws
     -> CommandCompletion
   {
     try await nativeCommand { raw, _, completion, diagnostic in
-      mln_map_cancel_camera_transition(
+      mln_map_cancel_camera_transitions_with_id(
         raw,
         bindingArg0,
         completion,
@@ -105,22 +178,7 @@ public extension MapHandle {
     }
   }
 
-  /// Cancels the camera transitions running when this command commits.
-  ///
-  /// See `mln_map_cancel_transitions` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
-  @discardableResult
-  func cancelTransitions() async throws -> CommandCompletion {
-    try await nativeCommand { raw, _, completion, diagnostic in
-      mln_map_cancel_transitions(
-        raw,
-        completion,
-        diagnostic
-      )
-    }
-  }
-
-  /// Submits an ordered debug-log command.
+  /// Logs debugging information about the map's style and sources.
   ///
   /// See `mln_map_dump_debug_logs` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
@@ -135,7 +193,103 @@ public extension MapHandle {
     }
   }
 
-  /// Starts an ordered camera read.
+  /// Moves the camera to fit a GeoJSON geometry in the map's view, at once or
+  /// with an animation.
+  ///
+  /// `geometry` is a GeoJSON geometry object with at least one coordinate, not
+  /// a feature. The camera is the one that `MapHandle.cameraForGeometry()`
+  /// computes after the commands sent before this one apply. The function
+  /// finishes when the map applies the change, before an animation ends.
+  ///
+  /// See `mln_map_fit_camera_to_geometry` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidArgument` when the padding in `update` leaves no room for
+  ///   the area. The camera doesn't move.
+  @discardableResult
+  func fitCameraToGeometry(
+    _ bindingArg0: String,
+    update bindingArg1: CameraFitUpdate
+  ) async throws -> CommandCompletion {
+    try await nativeCommand { raw, arena, completion, diagnostic in
+      try mln_map_fit_camera_to_geometry(
+        raw,
+        arena.view(bindingArg0),
+        arena.store(bindingArg1.nativeValue(arena: arena)),
+        completion,
+        diagnostic
+      )
+    }
+  }
+
+  /// Moves the camera to fit `bounds` in the map's view, at once or with an
+  /// animation.
+  ///
+  /// The camera is the one that `MapHandle.cameraForLatLngBounds()` computes
+  /// after the commands sent before this one apply. The function finishes when
+  /// the map applies the change, before an animation ends.
+  ///
+  /// See `mln_map_fit_camera_to_lat_lng_bounds` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidArgument` when the padding in `update` leaves no room for
+  ///   the area. The camera doesn't move.
+  @discardableResult
+  func fitCameraToLatLngBounds(
+    _ bindingArg0: LatLngBounds,
+    update bindingArg1: CameraFitUpdate
+  ) async throws -> CommandCompletion {
+    try await nativeCommand { raw, arena, completion, diagnostic in
+      try mln_map_fit_camera_to_lat_lng_bounds(
+        raw,
+        bindingArg0.nativeValue(),
+        arena.store(bindingArg1.nativeValue(arena: arena)),
+        completion,
+        diagnostic
+      )
+    }
+  }
+
+  /// Moves the camera to fit `coordinates` in the map's view, at once or with
+  /// an animation.
+  ///
+  /// `coordinates` must not be empty. The camera is the one that
+  /// `MapHandle.cameraForLatLngs()` computes after the commands sent before
+  /// this one apply. The function finishes when the map applies the change,
+  /// before an animation ends.
+  ///
+  /// See `mln_map_fit_camera_to_lat_lngs` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidArgument` when the padding in `update` leaves no room for
+  ///   the area. The camera doesn't move.
+  @discardableResult
+  func fitCameraToLatLngs(
+    coordinates bindingArg0: [LatLng],
+    update bindingArg2: CameraFitUpdate
+  ) async throws -> CommandCompletion {
+    try await nativeCommand { raw, arena, completion, diagnostic in
+      try mln_map_fit_camera_to_lat_lngs(
+        raw,
+        arena.array(bindingArg0.map { $0.nativeValue() }),
+        NativeInputArena.count(bindingArg0.count),
+        arena.store(bindingArg2.nativeValue(arena: arena)),
+        completion,
+        diagnostic
+      )
+    }
+  }
+
+  /// Reads the map's camera.
+  ///
+  /// The query reads the camera after the map applies the commands sent before
+  /// it.
   ///
   /// See `mln_map_get_camera` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
@@ -149,7 +303,11 @@ public extension MapHandle {
     ) }
   }
 
-  /// Starts an ordered wrapped-bounds query for a copied camera.
+  /// Computes the area that the map would show with `camera`.
+  ///
+  /// Camera fields that `camera` doesn't set come from the map's camera. The
+  /// longitudes can fall outside -180 to 180, so a view across the antimeridian
+  /// gives one continuous range.
   ///
   /// See `mln_map_lat_lng_bounds_for_camera` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
@@ -168,26 +326,10 @@ public extension MapHandle {
     }
   }
 
-  /// Starts an ordered unwrapped-bounds query for a copied camera.
+  /// Limits the camera's center to an area, and its zoom and pitch to ranges.
   ///
-  /// See `mln_map_lat_lng_bounds_for_camera_unwrapped` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
-  func latLngBoundsForCameraUnwrapped(_ bindingArg0: CameraOptions) async throws
-    -> LatLngBounds
-  {
-    try await nativeStart(copying: LatLngBounds
-      .init(raw:))
-    { raw, arena, completion, diagnostic in
-      mln_map_lat_lng_bounds_for_camera_unwrapped(
-        raw,
-        arena.store(bindingArg0.nativeValue()),
-        completion,
-        diagnostic
-      )
-    }
-  }
-
-  /// Submits a copied camera-constraint command.
+  /// Limits that `options` doesn't set keep their current values. When the
+  /// camera is outside the new limits, it moves inside them.
   ///
   /// See `mln_map_set_bounds` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
@@ -205,16 +347,18 @@ public extension MapHandle {
     }
   }
 
-  /// Submits a debug-overlay command.
+  /// Draws debugging overlays, such as tile borders, on the map.
   ///
-  /// See `mln_map_set_debug_options` in the
+  /// `flags` replaces the overlays set before.
+  ///
+  /// See `mln_map_set_debug_flags` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
   @discardableResult
-  func setDebugOptions(_ bindingArg0: MapDebugFlag) async throws
+  func setDebugFlags(_ bindingArg0: MapDebugFlag) async throws
     -> CommandCompletion
   {
     try await nativeCommand { raw, _, completion, diagnostic in
-      mln_map_set_debug_options(
+      mln_map_set_debug_flags(
         raw,
         bindingArg0.rawValue,
         completion,
@@ -223,7 +367,11 @@ public extension MapHandle {
     }
   }
 
-  /// Submits a copied free-camera command.
+  /// Places the camera at a position and orientation in space.
+  ///
+  /// The map adjusts them to a camera that it can show. It stops running camera
+  /// animations first, and their end handlers report
+  /// `CameraTransitionOutcome.cancelled`.
   ///
   /// See `mln_map_set_free_camera_options` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
@@ -241,12 +389,17 @@ public extension MapHandle {
     }
   }
 
-  /// Submits axonometric rendering options.
+  /// Sets whether the map draws in perspective or axonometric projection, and
+  /// how much it skews the view.
+  ///
+  /// Settings that `options` doesn't set keep their current values.
   ///
   /// See `mln_map_set_projection_mode` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
   @discardableResult
-  func setProjectionMode(_ bindingArg0: ProjectionMode) async throws
+  func setProjectionMode(
+    options bindingArg0: ProjectionModeOptions
+  ) async throws
     -> CommandCompletion
   {
     try await nativeCommand { raw, arena, completion, diagnostic in
@@ -259,7 +412,7 @@ public extension MapHandle {
     }
   }
 
-  /// Submits a rendering-stats visibility command.
+  /// Shows or hides an overlay of rendering statistics on the map.
   ///
   /// See `mln_map_set_rendering_stats_view_enabled` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
@@ -277,7 +430,9 @@ public extension MapHandle {
     }
   }
 
-  /// Submits a copied tile-options command.
+  /// Sets how the map chooses which tiles to load, and at what detail.
+  ///
+  /// Settings that `options` doesn't set keep their current values.
   ///
   /// See `mln_map_set_tile_options` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
@@ -295,7 +450,9 @@ public extension MapHandle {
     }
   }
 
-  /// Submits a copied viewport-options command.
+  /// Sets how the map orients and constrains its view.
+  ///
+  /// Settings that `options` doesn't set keep their current values.
   ///
   /// See `mln_map_set_viewport_options` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
@@ -313,7 +470,13 @@ public extension MapHandle {
     }
   }
 
-  /// Submits one atomic camera update.
+  /// Moves the camera, at once or with an animation.
+  ///
+  /// Camera fields that `update` doesn't set keep their values, and the update
+  /// stops any running animation of the fields it sets. The function finishes
+  /// when the map applies the update, before an animation ends. To learn when
+  /// an animation ends, set an `CameraTransitionHandler` in its animation
+  /// options.
   ///
   /// See `mln_map_update_camera` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/camera_8h.html).
@@ -343,22 +506,25 @@ public extension MapHandleDiscarding {
       ) }
   }
 
-  func cancelCameraTransition(_ bindingArg0: UInt64) throws {
+  func cancelCameraTransitions() throws {
     try owner
-      .nativeInvoke { raw, _, diagnostic in mln_map_cancel_camera_transition(
+      .nativeInvoke { raw, _, diagnostic in mln_map_cancel_camera_transitions(
         raw,
-        bindingArg0,
         nil,
         diagnostic
       ) }
   }
 
-  func cancelTransitions() throws {
-    try owner.nativeInvoke { raw, _, diagnostic in mln_map_cancel_transitions(
-      raw,
-      nil,
-      diagnostic
-    ) }
+  func cancelCameraTransitionsWithId(transitionId bindingArg0: UInt64) throws {
+    try owner
+      .nativeInvoke { raw, _, diagnostic in
+        mln_map_cancel_camera_transitions_with_id(
+          raw,
+          bindingArg0,
+          nil,
+          diagnostic
+        )
+      }
   }
 
   func dumpDebugLogs() throws {
@@ -367,6 +533,55 @@ public extension MapHandleDiscarding {
       nil,
       diagnostic
     ) }
+  }
+
+  func fitCameraToGeometry(
+    _ bindingArg0: String,
+    update bindingArg1: CameraFitUpdate
+  ) throws {
+    try owner
+      .nativeInvoke { raw, arena, diagnostic in
+        try mln_map_fit_camera_to_geometry(
+          raw,
+          arena.view(bindingArg0),
+          arena.store(bindingArg1.nativeValue(arena: arena)),
+          nil,
+          diagnostic
+        )
+      }
+  }
+
+  func fitCameraToLatLngBounds(
+    _ bindingArg0: LatLngBounds,
+    update bindingArg1: CameraFitUpdate
+  ) throws {
+    try owner
+      .nativeInvoke { raw, arena, diagnostic in
+        try mln_map_fit_camera_to_lat_lng_bounds(
+          raw,
+          bindingArg0.nativeValue(),
+          arena.store(bindingArg1.nativeValue(arena: arena)),
+          nil,
+          diagnostic
+        )
+      }
+  }
+
+  func fitCameraToLatLngs(
+    coordinates bindingArg0: [LatLng],
+    update bindingArg2: CameraFitUpdate
+  ) throws {
+    try owner
+      .nativeInvoke { raw, arena, diagnostic in
+        try mln_map_fit_camera_to_lat_lngs(
+          raw,
+          arena.array(bindingArg0.map { $0.nativeValue() }),
+          NativeInputArena.count(bindingArg0.count),
+          arena.store(bindingArg2.nativeValue(arena: arena)),
+          nil,
+          diagnostic
+        )
+      }
   }
 
   func setBounds(options bindingArg0: BoundOptions) throws {
@@ -378,8 +593,8 @@ public extension MapHandleDiscarding {
     ) }
   }
 
-  func setDebugOptions(_ bindingArg0: MapDebugFlag) throws {
-    try owner.nativeInvoke { raw, _, diagnostic in mln_map_set_debug_options(
+  func setDebugFlags(_ bindingArg0: MapDebugFlag) throws {
+    try owner.nativeInvoke { raw, _, diagnostic in mln_map_set_debug_flags(
       raw,
       bindingArg0.rawValue,
       nil,
@@ -397,7 +612,7 @@ public extension MapHandleDiscarding {
       ) }
   }
 
-  func setProjectionMode(_ bindingArg0: ProjectionMode) throws {
+  func setProjectionMode(options bindingArg0: ProjectionModeOptions) throws {
     try owner
       .nativeInvoke { raw, arena, diagnostic in mln_map_set_projection_mode(
         raw,

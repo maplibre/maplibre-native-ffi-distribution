@@ -3,7 +3,15 @@
 internal import MaplibreNativeC
 import Foundation
 
-public struct AmbientCacheOperation: RawRepresentable, CustomStringConvertible,
+/// A maintenance action on a runtime's cache database.
+///
+/// The cache database is the file that `RuntimeOptions.cachePath` names. It
+/// holds the ambient cache, meaning the resources that maps loaded, and the
+/// offline regions.
+///
+/// See `mln_cache_database_operation` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
+public struct CacheDatabaseOperation: RawRepresentable, CustomStringConvertible,
   NativeOpenValue, Equatable, Hashable, Sendable
 {
   public let rawValue: UInt32
@@ -11,22 +19,31 @@ public struct AmbientCacheOperation: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
-  public static let resetDatabase: AmbientCacheOperation = .init(rawValue: 1)
-  public static let packDatabase: AmbientCacheOperation = .init(rawValue: 2)
-  public static let invalidate: AmbientCacheOperation = .init(rawValue: 3)
-  public static let clear: AmbientCacheOperation = .init(rawValue: 4)
+  /// Deletes the ambient cache's resources and frees the space they used.
+  /// Offline regions keep their resources.
+  public static let clear: CacheDatabaseOperation = .init(rawValue: 1)
+  /// Keeps the ambient cache's resources, but makes maps check each one with
+  /// the server before they use it again. Offline regions keep their resources
+  /// as they are.
+  public static let invalidate: CacheDatabaseOperation = .init(rawValue: 2)
+  /// Compacts the whole database file to free the disk space that it no longer
+  /// uses.
+  public static let pack: CacheDatabaseOperation = .init(rawValue: 3)
+  /// Deletes the whole database, offline regions included, and starts an empty
+  /// one.
+  public static let reset: CacheDatabaseOperation = .init(rawValue: 4)
   public var description: String {
     switch rawValue {
-    case 1: return "resetDatabase"
-    case 2: return "packDatabase"
-    case 3: return "invalidate"
-    case 4: return "clear"
-    default: return "AmbientCacheOperation(\(rawValue))"
+    case 1: return "clear"
+    case 2: return "invalidate"
+    case 3: return "pack"
+    case 4: return "reset"
+    default: return "CacheDatabaseOperation(\(rawValue))"
     }
   }
 }
 
-/// Camera change kinds reported by camera will-change and did-change events.
+/// Whether a camera change jumps or animates.
 ///
 /// See `mln_camera_change_mode` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -38,9 +55,7 @@ public struct CameraChangeMode: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
-  /// The camera reached its new value without an animated transition.
   public static let immediate: CameraChangeMode = .init(rawValue: 0)
-  /// The camera moved as part of an animated transition.
   public static let animated: CameraChangeMode = .init(rawValue: 1)
   public var description: String {
     switch rawValue {
@@ -51,28 +66,47 @@ public struct CameraChangeMode: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// One HTTP header that a header rule supplies.
+/// What moved the camera.
+///
+/// See `mln_camera_change_source` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
+public struct CameraChangeSource: RawRepresentable, CustomStringConvertible,
+  NativeOpenValue, Equatable, Hashable, Sendable
+{
+  public let rawValue: UInt32
+  public init(rawValue: UInt32) {
+    self.rawValue = rawValue
+  }
+
+  /// A camera command outside a gesture, or the map itself, as when a resize
+  /// keeps the camera within its bounds.
+  public static let command: CameraChangeSource = .init(rawValue: 0)
+  /// A camera command with a gesture phase.
+  public static let gesture: CameraChangeSource = .init(rawValue: 1)
+  /// The momentum and bearing snap that a gesture's end started.
+  public static let momentum: CameraChangeSource = .init(rawValue: 2)
+  public var description: String {
+    switch rawValue {
+    case 0: return "command"
+    case 1: return "gesture"
+    case 2: return "momentum"
+    default: return "CameraChangeSource(\(rawValue))"
+    }
+  }
+}
+
+/// An HTTP header.
+///
+/// `name` follows the rules of `HttpHeaderTransformResponse.setHeader()`.
 ///
 /// See `mln_http_header` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct HttpHeader: Equatable, Hashable, Sendable {
-  /// Header field name. Required.
   public var name: String
   public var value: String
   public init(name: String, value: String = "") {
     self.name = name
     self.value = value
-  }
-
-  init(
-    raw: mln_http_header,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    name = try NativeString.copyUTF8(data: raw.name.data, size: raw.name.size)
-    value = try NativeString.copyUTF8(
-      data: raw.value.data,
-      size: raw.value.size
-    )
   }
 
   func nativeValue(arena: NativeInputArena) throws -> mln_http_header {
@@ -83,18 +117,15 @@ public struct HttpHeader: Equatable, Hashable, Sendable {
   }
 }
 
-/// One rule of a native HTTP header transform.
+/// Headers to add to the HTTP requests whose URL matches a pattern.
 ///
 /// See `mln_http_header_rule` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct HttpHeaderRule: Equatable, Hashable, Sendable {
-  /// The resource kinds to match. Zero selects every kind.
+  /// The kinds of resource that the rule covers. Zero covers every kind.
   public var kinds: ResourceKindFlag
   public var flags: UrlMatchFlag
-  /// The URL or glob pattern to compare.
   public var url: String
-  /// The headers to set. Registration validates each one as
-  /// `HttpHeaderTransformResponse.setHeader()` does.
   public var headers: [HttpHeader]
   public init(
     kinds: ResourceKindFlag = .init(rawValue: 0),
@@ -106,19 +137,6 @@ public struct HttpHeaderRule: Equatable, Hashable, Sendable {
     self.flags = flags
     self.url = url
     self.headers = headers
-  }
-
-  init(
-    raw: mln_http_header_rule,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    kinds = ResourceKindFlag(rawValue: raw.kinds)
-    flags = UrlMatchFlag(rawValue: raw.flags)
-    url = try NativeString.copyUTF8(data: raw.url.data, size: raw.url.size)
-    headers = try NativeInputArena.copyArray(
-      raw.headers,
-      count: Int(raw.header_count)
-    ).map { try HttpHeader(raw: $0) }
   }
 
   func nativeValue(arena: NativeInputArena) throws -> mln_http_header_rule {
@@ -134,15 +152,18 @@ public struct HttpHeaderRule: Equatable, Hashable, Sendable {
   }
 }
 
-/// HTTP header transform state: a callback, or native header rules. The
-/// callback runs synchronously on a MapLibre worker or network thread.
+/// Headers to add to HTTP requests, for
+/// `RuntimeHandle.setHttpHeaderTransform()`.
+///
+/// Set either `callback` or `rules`, not both.
+///
+/// Runs on a library thread.
 ///
 /// See `mln_http_header_transform` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct HttpHeaderTransform: Sendable {
-  /// The callback, or null to apply rules.
   public var callback: HttpHeaderTransformCallback?
-  /// Header rules for a transform without a callback; empty with one.
+  /// The first rule that matches a request adds its headers, and no other.
   public var rules: [HttpHeaderRule]
   public init(
     callback: HttpHeaderTransformCallback? = nil,
@@ -195,8 +216,12 @@ private func invokeHttpHeaderTransformCallback(
   }
 }
 
-/// Adds end-to-end headers to one outgoing HTTP request attempt. The callback
-/// runs synchronously on a MapLibre worker or network thread.
+/// Sets the headers of an HTTP request before the library sends it.
+///
+/// `url` is the request's URL after any resource transform. The request waits
+/// for the callback, so return quickly.
+///
+/// Runs on a library thread.
 ///
 /// Returning succeeds. Throwing a `MaplibreError` whose status is not
 /// `Status.ok` fails the call with that status. Any other thrown error fails it
@@ -226,6 +251,37 @@ public final class HttpHeaderTransformResponse: @unchecked Sendable {
   }
 }
 
+/// Why a map failed to load a style.
+///
+/// See `mln_map_load_error` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
+public struct MapLoadError: RawRepresentable, CustomStringConvertible,
+  NativeOpenValue, Equatable, Hashable, Sendable
+{
+  public let rawValue: UInt32
+  public init(rawValue: UInt32) {
+    self.rawValue = rawValue
+  }
+
+  public static let unknown: MapLoadError = .init(rawValue: 0)
+  /// The style document isn't a valid style.
+  public static let styleParse: MapLoadError = .init(rawValue: 1)
+  /// The style's request failed, such as with a 404 or a missing file.
+  public static let styleLoad: MapLoadError = .init(rawValue: 2)
+  public var description: String {
+    switch rawValue {
+    case 0: return "unknown"
+    case 1: return "styleParse"
+    case 2: return "styleLoad"
+    default: return "MapLoadError(\(rawValue))"
+    }
+  }
+}
+
+/// Whether the library may use the network.
+///
+/// See `mln_network_status` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct NetworkStatus: RawRepresentable, CustomStringConvertible,
   NativeOpenValue, Equatable, Hashable, Sendable
 {
@@ -245,6 +301,10 @@ public struct NetworkStatus: RawRepresentable, CustomStringConvertible,
   }
 }
 
+/// Whether an offline region is downloading.
+///
+/// See `mln_offline_region_download_state` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct OfflineRegionDownloadState: RawRepresentable,
   CustomStringConvertible, NativeOpenValue, Equatable, Hashable, Sendable
 {
@@ -264,19 +324,25 @@ public struct OfflineRegionDownloadState: RawRepresentable,
   }
 }
 
-/// Offline region status snapshot.
+/// The download progress of an offline region.
 ///
 /// See `mln_offline_region_status` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct OfflineRegionStatus: Equatable, Hashable, Sendable {
   public var downloadState: OfflineRegionDownloadState
+  /// The resources downloaded so far, tiles included.
   public var completedResourceCount: UInt64
+  /// The size of the downloaded resources in bytes, tiles included.
   public var completedResourceSize: UInt64
   public var completedTileCount: UInt64
   public var requiredTileCount: UInt64
+  /// The size of the downloaded tiles in bytes.
   public var completedTileSize: UInt64
+  /// The resources that the region needs, tiles included. Until
+  /// `required_resource_count_is_precise` is true, this is only a lower bound.
   public var requiredResourceCount: UInt64
   public var requiredResourceCountIsPrecise: Bool
+  /// Whether the region has downloaded every resource it needs.
   public var complete: Bool
   public init(
     downloadState: OfflineRegionDownloadState = .init(rawValue: 0),
@@ -314,7 +380,8 @@ public struct OfflineRegionStatus: Equatable, Hashable, Sendable {
   }
 }
 
-/// Render modes reported by render observer events.
+/// Whether a frame drew the map complete, or lacked resources that are still
+/// loading.
 ///
 /// See `mln_render_mode` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -337,44 +404,48 @@ public struct RenderMode: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Rendering statistics of one finished frame.
+/// Statistics about the frames that a map renders.
 ///
 /// See `mln_rendering_stats` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct RenderingStats: Equatable, Hashable, Sendable {
-  /// Frame CPU encoding time in seconds.
-  public var encodingTime: Double
-  /// Frame CPU rendering time in seconds.
-  public var renderingTime: Double
-  /// Number of frames rendered by the native renderer.
+  /// The time that the frame took to encode, in milliseconds.
+  public var encodingTimeMs: Double
+  /// The time that the frame took to render, in milliseconds.
+  public var renderingTimeMs: Double
+  /// The frames rendered so far.
   public var frameCount: Int64
-  /// Draw calls executed during the most recent frame.
+  /// The draw calls in the frame.
   public var drawCallCount: Int64
-  /// Total draw calls executed by the native renderer.
+  /// The draw calls in every frame so far.
   public var totalDrawCallCount: Int64
   public init(
-    encodingTime: Double = 0,
-    renderingTime: Double = 0,
+    encodingTimeMs: Double = 0,
+    renderingTimeMs: Double = 0,
     frameCount: Int64 = 0,
     drawCallCount: Int64 = 0,
     totalDrawCallCount: Int64 = 0
   ) {
-    self.encodingTime = encodingTime
-    self.renderingTime = renderingTime
+    self.encodingTimeMs = encodingTimeMs
+    self.renderingTimeMs = renderingTimeMs
     self.frameCount = frameCount
     self.drawCallCount = drawCallCount
     self.totalDrawCallCount = totalDrawCallCount
   }
 
   init(raw: mln_rendering_stats) {
-    encodingTime = raw.encoding_time
-    renderingTime = raw.rendering_time
+    encodingTimeMs = raw.encoding_time_ms
+    renderingTimeMs = raw.rendering_time_ms
     frameCount = raw.frame_count
     drawCallCount = raw.draw_call_count
     totalDrawCallCount = raw.total_draw_call_count
   }
 }
 
+/// Why a resource request failed.
+///
+/// See `mln_resource_error_reason` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct ResourceErrorReason: RawRepresentable, CustomStringConvertible,
   NativeOpenValue, Equatable, Hashable, Sendable
 {
@@ -383,25 +454,30 @@ public struct ResourceErrorReason: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
-  public static let none: ResourceErrorReason = .init(rawValue: 0)
+  /// A reason that no other value names.
+  public static let other: ResourceErrorReason = .init(rawValue: 0)
   public static let notFound: ResourceErrorReason = .init(rawValue: 1)
+  /// The server reported an error.
   public static let server: ResourceErrorReason = .init(rawValue: 2)
+  /// The server couldn't be reached.
   public static let connection: ResourceErrorReason = .init(rawValue: 3)
   public static let rateLimit: ResourceErrorReason = .init(rawValue: 4)
-  public static let other: ResourceErrorReason = .init(rawValue: 5)
   public var description: String {
     switch rawValue {
-    case 0: return "none"
+    case 0: return "other"
     case 1: return "notFound"
     case 2: return "server"
     case 3: return "connection"
     case 4: return "rateLimit"
-    case 5: return "other"
     default: return "ResourceErrorReason(\(rawValue))"
     }
   }
 }
 
+/// The kind of a resource that the library loads.
+///
+/// See `mln_resource_kind` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct ResourceKind: RawRepresentable, CustomStringConvertible,
   NativeOpenValue, Equatable, Hashable, Sendable
 {
@@ -433,9 +509,7 @@ public struct ResourceKind: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// The resource kinds that a route or rule matches, one bit per `ResourceKind`
-/// value. Registration rejects unknown bits. `ResourceKindFlag.all`, like zero,
-/// selects every resource kind.
+/// A resource kind, as a bit in a set.
 ///
 /// See `mln_resource_kind_flag` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -458,6 +532,10 @@ public struct ResourceKindFlag: OptionSet, NativeOpenValue, Equatable, Hashable,
   public static let all: ResourceKindFlag = .init(rawValue: 255)
 }
 
+/// Where a request may load its resource from.
+///
+/// See `mln_resource_loading_method` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct ResourceLoadingMethod: RawRepresentable, CustomStringConvertible,
   NativeOpenValue, Equatable, Hashable, Sendable
 {
@@ -466,6 +544,7 @@ public struct ResourceLoadingMethod: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
+  /// The cache or the network.
   public static let all: ResourceLoadingMethod = .init(rawValue: 0)
   public static let cacheOnly: ResourceLoadingMethod = .init(rawValue: 1)
   public static let networkOnly: ResourceLoadingMethod = .init(rawValue: 2)
@@ -479,6 +558,10 @@ public struct ResourceLoadingMethod: RawRepresentable, CustomStringConvertible,
   }
 }
 
+/// The priority of a resource request.
+///
+/// See `mln_resource_priority` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct ResourcePriority: RawRepresentable, CustomStringConvertible,
   NativeOpenValue, Equatable, Hashable, Sendable
 {
@@ -498,15 +581,14 @@ public struct ResourcePriority: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Resource provider state. The callback runs synchronously on a MapLibre
-/// thread.
+/// A resource provider, for `RuntimeHandle.setResourceProvider()`.
 ///
 /// See `mln_resource_provider` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct ResourceProvider: Sendable {
-  /// Answers each request that the routes leave to the provider.
   public var callback: ResourceProviderCallback
-  /// The requests that reach the provider; empty to claim every request.
+  /// The requests that the provider serves. Without routes, it serves every
+  /// network request.
   public var routes: [ResourceRoute]
   public init(
     callback: @escaping ResourceProviderCallback,
@@ -547,12 +629,15 @@ private func invokeResourceProviderCallback(
     reportToStandardError(
       "mln_resource_provider_callback failed: \(error)\n"
     ); ownedHandle
-      .close()
+      .release()
   }
 }
 
-/// Intercepts a network resource request. The callback runs synchronously on a
-/// MapLibre thread.
+/// Serves a network request in place of the library.
+///
+/// Answer with `ResourceRequestHandle.complete()`, or hand the request back to
+/// the library with `ResourceRequestHandle.passThrough()`. Either can come now
+/// or later, from any thread. A request released without an answer fails.
 ///
 /// See `mln_resource_provider_callback` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -561,14 +646,12 @@ public typealias ResourceProviderCallback = @Sendable (
   _ handle: ResourceRequestHandle
 ) -> Void
 
-/// Inclusive byte range of a resource request.
+/// The bytes from `start` to `end` of a resource, both included.
 ///
 /// See `mln_resource_range` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct ResourceRange: Equatable, Hashable, Sendable {
-  /// First byte offset of the requested range.
   public var start: UInt64
-  /// Last byte offset of the requested range, inclusive.
   public var end: UInt64
   public init(start: UInt64 = 0, end: UInt64 = 0) {
     self.start = start
@@ -581,26 +664,20 @@ public struct ResourceRange: Equatable, Hashable, Sendable {
   }
 }
 
-/// Reports that MapLibre cancelled a C API resource provider request. The
-/// callback runs on the thread that discards the request, never a host thread:
-/// the runtime's native scheduler thread when a committed map or runtime
-/// command discards it, such as a style change or map destruction, and a
-/// MapLibre worker thread otherwise.
+/// Reports that the library no longer needs a resource request.
+///
+/// The request no longer accepts an answer, so stop working on it and release
+/// it.
 ///
 /// See `mln_resource_request_cancel_callback` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public typealias ResourceRequestCancelCallback = @Sendable () -> Void
 
-/// Cancel callback for one handled resource request. The callback runs on the
-/// thread that discards the request, never a host thread: the runtime's native
-/// scheduler thread when a committed map or runtime command discards it, such
-/// as a style change or map destruction, and a MapLibre worker thread
-/// otherwise.
+/// A cancel callback, for `ResourceRequestHandle.setCancelCallback()`.
 ///
 /// See `mln_resource_request_cancel_handler` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct ResourceRequestCancelHandler: Sendable {
-  /// Reports the request's cancellation.
   public var callback: ResourceRequestCancelCallback
   public init(callback: @escaping ResourceRequestCancelCallback) {
     self.callback = callback
@@ -628,21 +705,29 @@ private func invokeResourceRequestCancelHandlerCallback(
   box.value.callback()
 }
 
+/// A request that a resource provider serves.
+///
+/// When the cache holds an earlier copy of the resource, the `prior_` fields
+/// describe it.
+///
+/// See `mln_resource_request_info` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct ResourceRequestInfo: Equatable, Hashable, Sendable {
-  /// URL entering the network layer, before tile server normalization.
+  /// The URL as the style names it.
   public var requestedUrl: String
-  /// URL to fetch, after resource-kind normalization against the runtime's tile
-  /// server options and API key.
+  /// The URL to load, after the library expands any shorthand in
+  /// `requested_url` and before any resource transform. Routes match this URL.
   public var resolvedUrl: String
   public var kind: ResourceKind
   public var loadingMethod: ResourceLoadingMethod
   public var priority: ResourcePriority
   public var usage: ResourceUsage
   public var storagePolicy: ResourceStoragePolicy
+  /// The only bytes of the resource that the request wants.
   public var range: ResourceRange?
   public var priorModifiedUnixMs: Int64?
   public var priorExpiresUnixMs: Int64?
-  /// Entity tag of the cached copy, or empty when there is none.
+  /// Empty when the earlier copy has no ETag.
   public var priorEtag: String
   public var priorData: Data
   public init(
@@ -707,20 +792,26 @@ public struct ResourceRequestInfo: Equatable, Hashable, Sendable {
   }
 }
 
-/// A resource provider's answer to one request.
+/// The answer to a resource request.
 ///
 /// See `mln_resource_response` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct ResourceResponse: Equatable, Hashable, Sendable {
   public var status: ResourceResponseStatus
+  /// Why the request failed, for `ResourceResponseStatus.error`.
   public var errorReason: ResourceErrorReason
-  /// Response bytes.
+  /// The resource, for `ResourceResponseStatus.ok`.
   public var bytes: Data
+  /// A description of the error, for `ResourceResponseStatus.error`.
   public var errorMessage: String
+  /// Whether the library must request the resource again before it reuses this
+  /// copy.
   public var mustRevalidate: Bool
   public var modifiedUnixMs: Int64?
   public var expiresUnixMs: Int64?
+  /// Empty when the resource has no ETag.
   public var etag: String
+  /// When to retry, for `ResourceResponseStatus.error`.
   public var retryAfterUnixMs: Int64?
   public init(
     status: ResourceResponseStatus = .init(rawValue: 0),
@@ -742,30 +833,6 @@ public struct ResourceResponse: Equatable, Hashable, Sendable {
     self.expiresUnixMs = expiresUnixMs
     self.etag = etag
     self.retryAfterUnixMs = retryAfterUnixMs
-  }
-
-  init(
-    raw: mln_resource_response,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    status = ResourceResponseStatus(rawValue: raw.status.rawValue)
-    errorReason = ResourceErrorReason(rawValue: raw.error_reason.rawValue)
-    bytes = try NativeString.copyData(
-      data: raw.bytes,
-      size: Int(raw.byte_count)
-    )
-    errorMessage = try NativeString.copyUTF8(
-      data: raw.error_message.data,
-      size: raw.error_message.size
-    )
-    mustRevalidate = raw.must_revalidate
-    modifiedUnixMs = raw.fields & MLN_RESOURCE_RESPONSE_MODIFIED
-      .rawValue != 0 ? raw.modified_unix_ms : nil
-    expiresUnixMs = raw.fields & MLN_RESOURCE_RESPONSE_EXPIRES
-      .rawValue != 0 ? raw.expires_unix_ms : nil
-    etag = try NativeString.copyUTF8(data: raw.etag.data, size: raw.etag.size)
-    retryAfterUnixMs = raw.fields & MLN_RESOURCE_RESPONSE_RETRY_AFTER
-      .rawValue != 0 ? raw.retry_after_unix_ms : nil
   }
 
   func nativeValue(arena: NativeInputArena) throws -> mln_resource_response {
@@ -795,7 +862,7 @@ public struct ResourceResponse: Equatable, Hashable, Sendable {
   }
 }
 
-/// How a resource provider answered a request.
+/// The outcome of a resource request.
 ///
 /// See `mln_resource_response_status` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -809,7 +876,9 @@ public struct ResourceResponseStatus: RawRepresentable, CustomStringConvertible,
 
   public static let ok: ResourceResponseStatus = .init(rawValue: 0)
   public static let error: ResourceResponseStatus = .init(rawValue: 1)
+  /// The resource exists and is empty.
   public static let noContent: ResourceResponseStatus = .init(rawValue: 2)
+  /// The earlier copy that the request's `prior_` fields describe is current.
   public static let notModified: ResourceResponseStatus = .init(rawValue: 3)
   public var description: String {
     switch rawValue {
@@ -822,15 +891,14 @@ public struct ResourceResponseStatus: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// One request pattern that a resource provider claims.
+/// The requests that a resource provider serves.
 ///
 /// See `mln_resource_route` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct ResourceRoute: Equatable, Hashable, Sendable {
-  /// The resource kinds to match. Zero selects every kind.
+  /// The kinds of resource that the route covers. Zero covers every kind.
   public var kinds: ResourceKindFlag
   public var flags: UrlMatchFlag
-  /// The URL or glob pattern to compare.
   public var url: String
   public init(
     kinds: ResourceKindFlag = .init(rawValue: 0),
@@ -840,15 +908,6 @@ public struct ResourceRoute: Equatable, Hashable, Sendable {
     self.kinds = kinds
     self.flags = flags
     self.url = url
-  }
-
-  init(
-    raw: mln_resource_route,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    kinds = ResourceKindFlag(rawValue: raw.kinds)
-    flags = UrlMatchFlag(rawValue: raw.flags)
-    url = try NativeString.copyUTF8(data: raw.url.data, size: raw.url.size)
   }
 
   func nativeValue(arena: NativeInputArena) throws -> mln_resource_route {
@@ -861,6 +920,10 @@ public struct ResourceRoute: Equatable, Hashable, Sendable {
   }
 }
 
+/// Whether the library keeps a loaded resource in its cache.
+///
+/// See `mln_resource_storage_policy` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct ResourceStoragePolicy: RawRepresentable, CustomStringConvertible,
   NativeOpenValue, Equatable, Hashable, Sendable
 {
@@ -880,23 +943,35 @@ public struct ResourceStoragePolicy: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Resource transform state. The callback runs on a MapLibre network thread.
+/// How to rewrite request URLs, for `RuntimeHandle.setResourceTransform()`.
+///
+/// Set either `callback` or `rules`, not both.
 ///
 /// See `mln_resource_transform` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct ResourceTransform: Sendable {
-  /// Asks for the URL of each network resource request.
-  public var callback: ResourceTransformCallback
-  public init(callback: @escaping ResourceTransformCallback) {
+  public var callback: ResourceTransformCallback?
+  /// The first rule that matches a request adds its parameters, and no other. A
+  /// request that no rule matches keeps its URL.
+  public var rules: [ResourceTransformRule]
+  public init(
+    callback: ResourceTransformCallback? = nil,
+    rules: [ResourceTransformRule] = []
+  ) {
     self.callback = callback
+    self.rules = rules
   }
 
   func nativeValue(arena: NativeInputArena) throws -> mln_resource_transform {
     var raw = mln_resource_transform()
     raw.size = UInt32(MemoryLayout<mln_resource_transform>.size)
-    raw.callback = invokeResourceTransformCallback
-    raw.user_data = arena.callback(self)
-    raw.release_user_data = releaseGeneratedCallback
+    raw.callback = callback == nil ? nil : invokeResourceTransformCallback
+    raw.rules = try arena.array(rules.map { try $0.nativeValue(arena: arena) })
+    raw.rule_count = try NativeInputArena.count(rules.count)
+    if callback != nil {
+      raw.user_data = arena.callback(self)
+      raw.release_user_data = releaseGeneratedCallback
+    }
     return raw
   }
 }
@@ -913,7 +988,7 @@ private func invokeResourceTransformCallback(
   guard let ownedRequest =
     try? ResourceTransformRequestHandle(adopting: request)
   else { mln_resource_transform_request_release(request); return }
-  do { try box.value.callback(
+  do { try box.value.callback?(
     ResourceKind(rawValue: kind.rawValue),
     NativeString.copyUTF8(data: url.data, size: url.size),
     ownedRequest
@@ -921,12 +996,17 @@ private func invokeResourceTransformCallback(
     reportToStandardError(
       "mln_resource_transform_callback failed: \(error)\n"
     ); ownedRequest
-      .close()
+      .release()
   }
 }
 
-/// Asks the host for the URL of one network resource request. The callback runs
-/// on a MapLibre network thread.
+/// Rewrites the URL of a network request before the library sends it.
+///
+/// The request waits until you answer with
+/// `ResourceTransformRequestHandle.complete()` or
+/// `ResourceTransformRequestHandle.fail()`. To keep `url`, complete with it.
+/// Releasing `request` without an answer fails the request. You can answer now
+/// or later, from any thread.
 ///
 /// See `mln_resource_transform_callback` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -936,6 +1016,86 @@ public typealias ResourceTransformCallback = @Sendable (
   _ request: ResourceTransformRequestHandle
 ) -> Void
 
+/// Why a resource transform fails a request.
+///
+/// See `mln_resource_transform_error` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
+public struct ResourceTransformError: Equatable, Hashable, Sendable {
+  public var reason: ResourceErrorReason
+  public var message: String
+  /// When to retry, for `ResourceErrorReason.rateLimit`.
+  public var retryAfterUnixMs: Int64?
+  public init(
+    reason: ResourceErrorReason = .init(rawValue: 0),
+    message: String = "",
+    retryAfterUnixMs: Int64? = nil
+  ) {
+    self.reason = reason
+    self.message = message
+    self.retryAfterUnixMs = retryAfterUnixMs
+  }
+
+  func nativeValue(arena: NativeInputArena) throws
+    -> mln_resource_transform_error
+  {
+    var raw = mln_resource_transform_error()
+    raw.fields = 0
+    raw.size = UInt32(MemoryLayout<mln_resource_transform_error>.size)
+    raw.reason = mln_resource_error_reason(rawValue: reason.rawValue)
+    raw.message = arena.view(message)
+    if let item = retryAfterUnixMs {
+      raw.fields |= MLN_RESOURCE_TRANSFORM_ERROR_RETRY_AFTER.rawValue; raw
+        .retry_after_unix_ms = item
+    }
+    return raw
+  }
+}
+
+/// Query parameters to add to the URLs of requests that match a pattern.
+///
+/// The library adds the parameters, in order, at the end of the URL's query and
+/// before any fragment. It keeps the parameters that the URL already has, even
+/// one with the same name.
+///
+/// See `mln_resource_transform_rule` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
+public struct ResourceTransformRule: Equatable, Hashable, Sendable {
+  /// The kinds of resource that the rule covers. Zero covers every kind.
+  public var kinds: ResourceKindFlag
+  public var flags: UrlMatchFlag
+  public var url: String
+  public var parameters: [UrlQueryParameter]
+  public init(
+    kinds: ResourceKindFlag = .init(rawValue: 0),
+    flags: UrlMatchFlag = .init(rawValue: 0),
+    url: String = "",
+    parameters: [UrlQueryParameter] = []
+  ) {
+    self.kinds = kinds
+    self.flags = flags
+    self.url = url
+    self.parameters = parameters
+  }
+
+  func nativeValue(arena: NativeInputArena) throws
+    -> mln_resource_transform_rule
+  {
+    var raw = mln_resource_transform_rule()
+    raw.size = UInt32(MemoryLayout<mln_resource_transform_rule>.size)
+    raw.kinds = kinds.rawValue
+    raw.flags = flags.rawValue
+    raw.url = arena.view(url)
+    raw.parameters = try arena
+      .array(parameters.map { try $0.nativeValue(arena: arena) })
+    raw.parameter_count = try NativeInputArena.count(parameters.count)
+    return raw
+  }
+}
+
+/// Whether a request loads a resource for a map or an offline region.
+///
+/// See `mln_resource_usage` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct ResourceUsage: RawRepresentable, CustomStringConvertible,
   NativeOpenValue, Equatable, Hashable, Sendable
 {
@@ -955,31 +1115,26 @@ public struct ResourceUsage: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// One delivered runtime event.
+/// An event that a runtime or one of its maps raised.
 ///
 /// See `mln_runtime_event` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct RuntimeEvent: Equatable, Hashable, Sendable {
   public var type: RuntimeEventType
   public var sourceType: RuntimeEventSourceType
-  /// Source handle: the `RuntimeHandle` or `MapHandle` that source_type
-  /// selects.
+  /// The runtime or map that raised the event, as `source_type` says.
   public var source: UInt64
-  /// Map snapshot generation that the event reports, or zero when source_type
-  /// is `RuntimeEventSourceType.runtime`.
+  /// For a map event, a map snapshot with this generation or a later one
+  /// includes what the event reports. Zero for a runtime event.
   public var generation: UInt64
-  /// Secondary event detail whose meaning type selects; see `RuntimeEventType`.
-  public var code: UInt32
-  /// UTF-8 message, empty when this event carries no message.
+  /// The error's text for an event that reports a failure, or empty.
   public var message: String
-  /// Typed payload selected by payload_type.
   public var payload: RuntimeEventPayload
   public init(
     type: RuntimeEventType = .init(rawValue: 0),
     sourceType: RuntimeEventSourceType = .init(rawValue: 0),
     source: UInt64 = 0,
     generation: UInt64 = 0,
-    code: UInt32 = 0,
     message: String = "",
     payload: RuntimeEventPayload = .none
   ) {
@@ -987,7 +1142,6 @@ public struct RuntimeEvent: Equatable, Hashable, Sendable {
     self.sourceType = sourceType
     self.source = source
     self.generation = generation
-    self.code = code
     self.message = message
     self.payload = payload
   }
@@ -1000,7 +1154,6 @@ public struct RuntimeEvent: Equatable, Hashable, Sendable {
     sourceType = RuntimeEventSourceType(rawValue: raw.source_type.rawValue)
     source = raw.source
     generation = raw.generation
-    code = raw.code
     message = try NativeString.copyUTF8(
       data: raw.message.data,
       size: raw.message.size
@@ -1009,16 +1162,36 @@ public struct RuntimeEvent: Equatable, Hashable, Sendable {
       switch raw.payload_type
         .rawValue
       {
-      case MLN_RUNTIME_EVENT_PAYLOAD_RENDER_FRAME
-        .rawValue: return .renderFrame(RuntimeEventRenderFrame(raw: raw.payload
-            .render_frame)) case MLN_RUNTIME_EVENT_PAYLOAD_RENDER_MAP
-                  .rawValue: return .renderMap(RuntimeEventRenderMap(raw: raw
+      case MLN_RUNTIME_EVENT_PAYLOAD_CAMERA_CHANGE
+        .rawValue: return .cameraChange(RuntimeEventCameraChange(raw: raw
             .payload
-            .render_map)) case MLN_RUNTIME_EVENT_PAYLOAD_TILE_ACTION
-                  .rawValue: return .tileAction(RuntimeEventTileAction(raw: raw
+            .camera_change)) case MLN_RUNTIME_EVENT_PAYLOAD_LOADING_FAILED
+                  .rawValue: return .loadingFailed(
+          RuntimeEventLoadingFailed(raw: raw
             .payload
-            .tile_action)) case MLN_RUNTIME_EVENT_PAYLOAD_OFFLINE_REGION_STATUS
-                  .rawValue: return .offlineRegionStatus(
+            .loading_failed)
+        ) case MLN_RUNTIME_EVENT_PAYLOAD_RENDER_FRAME
+        .rawValue: return .renderFrame(
+          RuntimeEventRenderFrame(raw: raw
+            .payload
+            .render_frame)
+        ) case MLN_RUNTIME_EVENT_PAYLOAD_STYLE_IMAGE
+        .rawValue: return try .styleImage(
+          RuntimeEventStyleImage(raw: raw
+            .payload
+            .style_image)
+        ) case MLN_RUNTIME_EVENT_PAYLOAD_TILE_ACTION
+        .rawValue: return try .tileAction(
+          RuntimeEventTileAction(raw: raw
+            .payload
+            .tile_action)
+        ) case MLN_RUNTIME_EVENT_PAYLOAD_SOURCE_CHANGED
+        .rawValue: return try .sourceChanged(
+          RuntimeEventSourceChanged(raw: raw
+            .payload
+            .source_changed)
+        ) case MLN_RUNTIME_EVENT_PAYLOAD_OFFLINE_REGION_STATUS
+        .rawValue: return .offlineRegionStatus(
           RuntimeEventOfflineRegionStatus(raw: raw
             .payload
             .offline_region_status)
@@ -1053,16 +1226,36 @@ public struct RuntimeEvent: Equatable, Hashable, Sendable {
   }
 }
 
-/// Receives selected events after their snapshots have been published. Map
-/// events arrive on the runtime's native scheduler thread, and offline events
-/// may arrive on a MapLibre worker thread.
+/// Receives a batch of events.
 ///
 /// See `mln_runtime_event_callback` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public typealias RuntimeEventCallback = @Sendable (_ events: [RuntimeEvent])
   -> Void
 
-/// Bit values for the map and runtime event subscription masks.
+/// The details of `RuntimeEventType.mapCameraWillChange` and
+/// `RuntimeEventType.mapCameraDidChange`.
+///
+/// See `mln_runtime_event_camera_change` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
+public struct RuntimeEventCameraChange: Equatable, Hashable, Sendable {
+  public var mode: CameraChangeMode
+  public var source: CameraChangeSource
+  public init(
+    mode: CameraChangeMode = .init(rawValue: 0),
+    source: CameraChangeSource = .init(rawValue: 0)
+  ) {
+    self.mode = mode
+    self.source = source
+  }
+
+  init(raw: mln_runtime_event_camera_change) {
+    mode = CameraChangeMode(rawValue: raw.mode.rawValue)
+    source = CameraChangeSource(rawValue: raw.source.rawValue)
+  }
+}
+
+/// An event type, as a bit in a set.
 ///
 /// See `mln_runtime_event_flag` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -1074,7 +1267,6 @@ public struct RuntimeEventFlag: OptionSet, NativeOpenValue, Equatable, Hashable,
     self.rawValue = rawValue
   }
 
-  /// Selects no event type.
   public static let none: RuntimeEventFlag = []
   public static let mapCameraWillChange: RuntimeEventFlag = .init(rawValue: 2)
   public static let mapCameraIsChanging: RuntimeEventFlag = .init(rawValue: 4)
@@ -1115,30 +1307,23 @@ public struct RuntimeEventFlag: OptionSet, NativeOpenValue, Equatable, Hashable,
     .init(rawValue: 16_777_216)
   public static let mapSpriteError: RuntimeEventFlag =
     .init(rawValue: 33_554_432)
-  /// Selects every map-originated event type this version defines.
   public static let allMapEvents: RuntimeEventFlag = .init(rawValue: 66_191_358)
-  /// Selects every runtime-originated event type this version defines.
   public static let allRuntimeEvents: RuntimeEventFlag =
     .init(rawValue: 917_504)
-  /// Selects every event type this version defines.
   public static let all: RuntimeEventFlag = .init(rawValue: 67_108_862)
 }
 
-/// Payload for `RuntimeEventType.mapGlyphsRequested`,
-/// `RuntimeEventType.mapGlyphsLoaded`, and `RuntimeEventType.mapGlyphsError`.
+/// The details of a glyph event.
+///
+/// The event covers the glyphs from `first` to `last`, both included.
 ///
 /// See `mln_runtime_event_glyphs` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct RuntimeEventGlyphs: Equatable, Hashable, Sendable {
-  /// Font names of the font stack, in the style's order.
+  /// The fonts that the glyphs come from, in order of preference.
   public var fontStack: [String]
-  /// First glyph of the range.
   public var first: UInt32
-  /// Last glyph of the range, inclusive.
   public var last: UInt32
-  /// Whether the range stands for a whole font file that the style's font-faces
-  /// names. MapLibre then loads the whole file, and first and last do not
-  /// describe the glyphs it holds.
   public var fontFace: Bool
   public init(
     fontStack: [String] = [],
@@ -1166,13 +1351,11 @@ public struct RuntimeEventGlyphs: Equatable, Hashable, Sendable {
   }
 }
 
-/// Runtime and map event callback. Map events arrive on the runtime's native
-/// scheduler thread, and offline events may arrive on a MapLibre worker thread.
+/// An event callback, for `RuntimeHandle.setEventHandler()`.
 ///
 /// See `mln_runtime_event_handler` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct RuntimeEventHandler: Sendable {
-  /// Receives each event batch.
   public var callback: RuntimeEventCallback
   public init(callback: @escaping RuntimeEventCallback) {
     self.callback = callback
@@ -1211,7 +1394,22 @@ private func invokeRuntimeEventHandlerCallback(
   }
 }
 
-/// Payload for `RuntimeEventType.offlineRegionResponseError`.
+/// The details of `RuntimeEventType.mapLoadingFailed`.
+///
+/// See `mln_runtime_event_loading_failed` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
+public struct RuntimeEventLoadingFailed: Equatable, Hashable, Sendable {
+  public var error: MapLoadError
+  public init(error: MapLoadError = .init(rawValue: 0)) {
+    self.error = error
+  }
+
+  init(raw: mln_runtime_event_loading_failed) {
+    error = MapLoadError(rawValue: raw.error.rawValue)
+  }
+}
+
+/// The details of `RuntimeEventType.offlineRegionResponseError`.
 ///
 /// See `mln_runtime_event_offline_region_response_error` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -1234,7 +1432,7 @@ public struct RuntimeEventOfflineRegionResponseError: Equatable, Hashable,
   }
 }
 
-/// Payload for `RuntimeEventType.offlineRegionStatusChanged`.
+/// The details of `RuntimeEventType.offlineRegionStatusChanged`.
 ///
 /// See `mln_runtime_event_offline_region_status` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -1252,7 +1450,7 @@ public struct RuntimeEventOfflineRegionStatus: Equatable, Hashable, Sendable {
   }
 }
 
-/// Payload for `RuntimeEventType.offlineRegionTileCountLimitExceeded`.
+/// The details of `RuntimeEventType.offlineRegionTileCountLimitExceeded`.
 ///
 /// See `mln_runtime_event_offline_region_tile_count_limit` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -1260,6 +1458,8 @@ public struct RuntimeEventOfflineRegionTileCountLimit: Equatable, Hashable,
   Sendable
 {
   public var regionId: Int64
+  /// The number of demo server tiles that the cache file's offline regions may
+  /// hold together.
   public var limit: UInt64
   public init(regionId: Int64 = 0, limit: UInt64 = 0) {
     self.regionId = regionId
@@ -1272,14 +1472,17 @@ public struct RuntimeEventOfflineRegionTileCountLimit: Equatable, Hashable,
   }
 }
 
-/// Typed event payload carried inline by every event.
+/// The details of an event, in the member that its `payload_type` names.
 ///
 /// See `mln_runtime_event_payload` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public enum RuntimeEventPayload: Equatable, Hashable, Sendable {
+  case cameraChange(RuntimeEventCameraChange)
+  case loadingFailed(RuntimeEventLoadingFailed)
   case renderFrame(RuntimeEventRenderFrame)
-  case renderMap(RuntimeEventRenderMap)
+  case styleImage(RuntimeEventStyleImage)
   case tileAction(RuntimeEventTileAction)
+  case sourceChanged(RuntimeEventSourceChanged)
   case offlineRegionStatus(RuntimeEventOfflineRegionStatus)
   case offlineRegionResponseError(RuntimeEventOfflineRegionResponseError)
   case offlineRegionTileCountLimit(RuntimeEventOfflineRegionTileCountLimit)
@@ -1289,15 +1492,13 @@ public enum RuntimeEventPayload: Equatable, Hashable, Sendable {
   case unknown(UInt32, Data)
 }
 
-/// Payload for `RuntimeEventType.mapRenderFrameFinished`.
+/// The details of `RuntimeEventType.mapRenderFrameFinished`.
 ///
 /// See `mln_runtime_event_render_frame` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct RuntimeEventRenderFrame: Equatable, Hashable, Sendable {
   public var mode: RenderMode
-  /// Whether MapLibre needs another frame after this one.
   public var needsRepaint: Bool
-  /// Whether symbol placement changed during this frame.
   public var placementChanged: Bool
   public var stats: RenderingStats
   public init(
@@ -1320,22 +1521,28 @@ public struct RuntimeEventRenderFrame: Equatable, Hashable, Sendable {
   }
 }
 
-/// Payload for `RuntimeEventType.mapRenderMapFinished`.
+/// The details of `RuntimeEventType.mapSourceChanged`.
 ///
-/// See `mln_runtime_event_render_map` in the
+/// See `mln_runtime_event_source_changed` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
-public struct RuntimeEventRenderMap: Equatable, Hashable, Sendable {
-  public var mode: RenderMode
-  public init(mode: RenderMode = .init(rawValue: 0)) {
-    self.mode = mode
+public struct RuntimeEventSourceChanged: Equatable, Hashable, Sendable {
+  public var sourceId: String
+  public init(sourceId: String = "") {
+    self.sourceId = sourceId
   }
 
-  init(raw: mln_runtime_event_render_map) {
-    mode = RenderMode(rawValue: raw.mode.rawValue)
+  init(
+    raw: mln_runtime_event_source_changed,
+    recordBytes _: UnsafeRawBufferPointer? = nil
+  ) throws {
+    sourceId = try NativeString.copyUTF8(
+      data: raw.source_id.data,
+      size: raw.source_id.size
+    )
   }
 }
 
-/// Source kinds used by `RuntimeEvent.sourceType`.
+/// The kind of handle that raised an event.
 ///
 /// See `mln_runtime_event_source_type` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -1358,17 +1565,14 @@ public struct RuntimeEventSourceType: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Payload for `RuntimeEventType.mapSpriteRequested`,
-/// `RuntimeEventType.mapSpriteLoaded`, and `RuntimeEventType.mapSpriteError`.
+/// The details of a sprite event.
+///
+/// `id` and `url` are both empty when the style has no sprite.
 ///
 /// See `mln_runtime_event_sprite` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct RuntimeEventSprite: Equatable, Hashable, Sendable {
-  /// Sprite ID: the id of an entry in the style's sprite array, or "default"
-  /// when the style names one sprite URL.
   public var id: String
-  /// Sprite URL as the style names it, without the pixel-ratio suffix and file
-  /// extension that MapLibre appends to request the image and JSON.
   public var url: String
   public init(id: String = "", url: String = "") {
     self.id = id
@@ -1384,28 +1588,65 @@ public struct RuntimeEventSprite: Equatable, Hashable, Sendable {
   }
 }
 
-/// Payload for `RuntimeEventType.mapTileAction`.
+/// The details of `RuntimeEventType.mapStyleImageMissing`.
+///
+/// See `mln_runtime_event_style_image` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
+public struct RuntimeEventStyleImage: Equatable, Hashable, Sendable {
+  public var imageId: String
+  public init(imageId: String = "") {
+    self.imageId = imageId
+  }
+
+  init(
+    raw: mln_runtime_event_style_image,
+    recordBytes _: UnsafeRawBufferPointer? = nil
+  ) throws {
+    imageId = try NativeString.copyUTF8(
+      data: raw.image_id.data,
+      size: raw.image_id.size
+    )
+  }
+}
+
+/// The details of `RuntimeEventType.mapTileAction`.
 ///
 /// See `mln_runtime_event_tile_action` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct RuntimeEventTileAction: Equatable, Hashable, Sendable {
+  /// The source that the tile belongs to.
+  public var sourceId: String
   public var operation: TileOperation
   public var tileId: TileId
   public init(
+    sourceId: String = "",
     operation: TileOperation = .init(rawValue: 0),
     tileId: TileId = .init()
   ) {
+    self.sourceId = sourceId
     self.operation = operation
     self.tileId = tileId
   }
 
-  init(raw: mln_runtime_event_tile_action) {
+  init(
+    raw: mln_runtime_event_tile_action,
+    recordBytes _: UnsafeRawBufferPointer? = nil
+  ) throws {
+    sourceId = try NativeString.copyUTF8(
+      data: raw.source_id.data,
+      size: raw.source_id.size
+    )
     operation = TileOperation(rawValue: raw.operation.rawValue)
     tileId = TileId(raw: raw.tile_id)
   }
 }
 
-/// Runtime event types carried by `RuntimeEvent.type`.
+/// The kind of an event.
+///
+/// Only maps in `MapMode.continuous` raise
+/// `RuntimeEventType.mapLoadingFinished`, `RuntimeEventType.mapIdle`, and the
+/// render frame and render map events. Offline region events come only for the
+/// regions and types that `RuntimeHandle.setOfflineRegionObserved()` selects.
 ///
 /// See `mln_runtime_event_type` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -1421,9 +1662,15 @@ public struct RuntimeEventType: RawRepresentable, CustomStringConvertible,
   public static let mapCameraIsChanging: RuntimeEventType = .init(rawValue: 2)
   public static let mapCameraDidChange: RuntimeEventType = .init(rawValue: 3)
   public static let mapStyleLoaded: RuntimeEventType = .init(rawValue: 4)
+  /// The map started to load a style.
   public static let mapLoadingStarted: RuntimeEventType = .init(rawValue: 5)
+  /// The map loaded its style and everything that the current view needs, and
+  /// rendered the result.
   public static let mapLoadingFinished: RuntimeEventType = .init(rawValue: 6)
+  /// The map failed to load a style.
   public static let mapLoadingFailed: RuntimeEventType = .init(rawValue: 7)
+  /// The map rendered a complete frame and has nothing left to load, animate,
+  /// or redraw.
   public static let mapIdle: RuntimeEventType = .init(rawValue: 8)
   public static let mapRenderError: RuntimeEventType = .init(rawValue: 9)
   public static let mapRenderFrameStarted: RuntimeEventType =
@@ -1432,13 +1679,21 @@ public struct RuntimeEventType: RawRepresentable, CustomStringConvertible,
     .init(rawValue: 11)
   public static let mapRenderMapStarted: RuntimeEventType = .init(rawValue: 12)
   public static let mapRenderMapFinished: RuntimeEventType = .init(rawValue: 13)
+  /// The style uses an image that it doesn't have.
   public static let mapStyleImageMissing: RuntimeEventType = .init(rawValue: 14)
+  /// A tile moved to another step of loading.
   public static let mapTileAction: RuntimeEventType = .init(rawValue: 15)
+  /// A source in the style changed, such as when its TileJSON loads.
   public static let mapSourceChanged: RuntimeEventType = .init(rawValue: 16)
   public static let offlineRegionStatusChanged: RuntimeEventType =
     .init(rawValue: 17)
+  /// A resource that the region needs failed to download.
   public static let offlineRegionResponseError: RuntimeEventType =
     .init(rawValue: 18)
+  /// The region's download became inactive because the cache file's offline
+  /// regions hold as many tiles from MapLibre's demo tile server as the limit
+  /// allows. Only tiles of sources with a `maplibre://` URL count toward the
+  /// limit.
   public static let offlineRegionTileCountLimitExceeded: RuntimeEventType =
     .init(rawValue: 19)
   public static let mapGlyphsRequested: RuntimeEventType = .init(rawValue: 20)
@@ -1479,34 +1734,21 @@ public struct RuntimeEventType: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Options used when creating a runtime.
+/// Options for `RuntimeHandle.create()`.
 ///
 /// See `mln_runtime_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
 public struct RuntimeOptions: Equatable, Hashable, Sendable {
-  /// Directory root for asset:// URLs. Copied during runtime creation. Empty
-  /// selects `/android_asset` on Android and `.` elsewhere.
+  /// The directory that `asset://` URLs load from. Empty uses the working
+  /// directory, or the app's assets on Android.
   public var assetPath: String
-  /// Cache database path. Copied during runtime creation. Empty selects an
-  /// in-memory cache.
+  /// The path of the cache database file, which holds the ambient cache and
+  /// offline regions. Its directory must be writable. Empty keeps the cache in
+  /// memory.
   public var cachePath: String
   public init(assetPath: String = "", cachePath: String = "") {
     self.assetPath = assetPath
     self.cachePath = cachePath
-  }
-
-  init(
-    raw: mln_runtime_options,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    assetPath = try NativeString.copyUTF8(
-      data: raw.asset_path.data,
-      size: raw.asset_path.size
-    )
-    cachePath = try NativeString.copyUTF8(
-      data: raw.cache_path.data,
-      size: raw.cache_path.size
-    )
   }
 
   func nativeValue(arena: NativeInputArena) throws -> mln_runtime_options {
@@ -1518,7 +1760,13 @@ public struct RuntimeOptions: Equatable, Hashable, Sendable {
   }
 }
 
-/// Overscaled tile identity reported in tile observer events.
+/// The ID of a tile.
+///
+/// `canonical_x` and `canonical_y` place the tile in the source's grid at zoom
+/// `canonical_z`. `overscaled_z` is the zoom that the map draws the tile at,
+/// and is greater when the source has no tiles that deep. `wrap` says which
+/// copy of the world holds the tile: zero for the main one, negative to the
+/// west, and positive to the east.
 ///
 /// See `mln_tile_id` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -1551,7 +1799,7 @@ public struct TileId: Equatable, Hashable, Sendable {
   }
 }
 
-/// Tile operations reported by tile observer events.
+/// A step in loading a tile.
 ///
 /// See `mln_tile_operation` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -1588,7 +1836,10 @@ public struct TileOperation: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// How a rule or route compares its url against a request URL.
+/// How a URL pattern matches a request's URL.
+///
+/// A pattern matches the whole URL, query included. Without flags, it matches
+/// only the URL that equals it exactly.
 ///
 /// See `mln_url_match_flag` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
@@ -1600,7 +1851,34 @@ public struct UrlMatchFlag: OptionSet, NativeOpenValue, Equatable, Hashable,
     self.rawValue = rawValue
   }
 
-  public static let exact: UrlMatchFlag = []
-  /// Reads url as a glob pattern.
+  /// The URL matches the pattern as a glob. `*` matches any characters except
+  /// `/`, `**` matches any characters, and `?` matches one character except
+  /// `/`. `\` makes the next character match only itself. For example,
+  /// `https://*.example.com/tiles/**` matches every URL under `/tiles/` on each
+  /// subdomain of `example.com`.
   public static let glob: UrlMatchFlag = .init(rawValue: 1)
+}
+
+/// A query parameter that a resource transform rule adds to a URL.
+///
+/// Pass `name` and `value` unencoded. The library percent-encodes every byte of
+/// them except the letters, digits, `-`, `.`, `_`, and `~`, and adds them as
+/// `name=value`.
+///
+/// See `mln_url_query_parameter` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
+public struct UrlQueryParameter: Equatable, Hashable, Sendable {
+  public var name: String
+  public var value: String
+  public init(name: String, value: String = "") {
+    self.name = name
+    self.value = value
+  }
+
+  func nativeValue(arena: NativeInputArena) throws -> mln_url_query_parameter {
+    var raw = mln_url_query_parameter()
+    raw.name = arena.view(name)
+    raw.value = arena.view(value)
+    return raw
+  }
 }

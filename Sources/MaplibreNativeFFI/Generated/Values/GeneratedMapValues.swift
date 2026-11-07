@@ -3,26 +3,79 @@
 internal import MaplibreNativeC
 import Foundation
 
-/// Optional animation controls for camera transitions.
+/// How a gesture's zoom, bearing, or pitch keeps changing after release.
+///
+/// See `mln_anchored_momentum` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct AnchoredMomentum: Equatable, Hashable, Sendable {
+  /// How fast the value changed at release: zoom levels per second for zoom,
+  /// and degrees per second for bearing and pitch. The part moves only when
+  /// this is set.
+  public var velocity: Double?
+  /// The screen point that the change keeps in place. Without one, the change
+  /// keeps the center of the view in place.
+  public var anchor: ScreenPoint?
+  public var decay: MomentumDecay
+  /// Where the part settles. Without this, it stays where the gesture and its
+  /// glide leave it.
+  public var snap: MomentumSnap?
+  public init(
+    velocity: Double? = nil,
+    anchor: ScreenPoint? = nil,
+    decay: MomentumDecay = .init(),
+    snap: MomentumSnap? = nil
+  ) {
+    self.velocity = velocity
+    self.anchor = anchor
+    self.decay = decay
+    self.snap = snap
+  }
+
+  init(raw: mln_anchored_momentum) {
+    velocity = raw.fields & MLN_ANCHORED_MOMENTUM_VELOCITY.rawValue != 0 ? raw
+      .velocity : nil
+    anchor = raw.fields & MLN_ANCHORED_MOMENTUM_ANCHOR
+      .rawValue != 0 ? ScreenPoint(raw: raw.anchor) : nil
+    decay = MomentumDecay(raw: raw.decay)
+    snap = raw.fields & MLN_ANCHORED_MOMENTUM_SNAP
+      .rawValue != 0 ? MomentumSnap(raw: raw.snap) : nil
+  }
+
+  func nativeValue() -> mln_anchored_momentum {
+    var raw = mln_anchored_momentum()
+    raw.fields = 0
+    if let item = velocity {
+      raw.fields |= MLN_ANCHORED_MOMENTUM_VELOCITY.rawValue; raw
+        .velocity = item
+    }
+    if let item = anchor {
+      raw.fields |= MLN_ANCHORED_MOMENTUM_ANCHOR.rawValue; raw.anchor = item
+        .nativeValue()
+    }
+    raw.decay = decay.nativeValue()
+    if let item = snap {
+      raw.fields |= MLN_ANCHORED_MOMENTUM_SNAP.rawValue; raw.snap = item
+        .nativeValue()
+    }
+    return raw
+  }
+}
+
+/// How a camera change animates.
 ///
 /// See `mln_animation_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct AnimationOptions: Sendable {
-  /// Duration in milliseconds. Must be finite, non-negative, and short enough
-  /// to represent as a duration.
   public var durationMs: Double?
-  /// Average fly velocity in screenfuls per second. Must be positive and
-  /// finite; absent selects 1.2. A flight whose derived duration is too long to
-  /// represent fails its completion with `Status.nativeError`. An explicit
-  /// duration overrides velocity.
+  /// The average speed of a fly animation, in screens per second. `duration_ms`
+  /// overrides it.
   public var velocity: Double?
-  /// Peak zoom for flyTo transitions.
+  /// The zoom level at the peak of a fly animation.
   public var minZoom: Double?
   public var easing: UnitBezier?
-  /// Caller-chosen identity of the command that these options animate, which
-  /// `MapHandle.cancelCameraTransition()` matches.
+  /// An ID that `MapHandle.cancelCameraTransitionsWithId()` cancels the change
+  /// by. Several changes can share one.
   public var transitionId: UInt64?
-  /// Reports the end of the command's transitions. Disabled by default.
   public var endHandler: CameraTransitionHandler
   public init(
     durationMs: Double? = nil,
@@ -38,23 +91,6 @@ public struct AnimationOptions: Sendable {
     self.easing = easing
     self.transitionId = transitionId
     self.endHandler = endHandler
-  }
-
-  init(
-    raw: mln_animation_options,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    durationMs = raw.fields & MLN_ANIMATION_OPTION_DURATION.rawValue != 0 ? raw
-      .duration_ms : nil
-    velocity = raw.fields & MLN_ANIMATION_OPTION_VELOCITY.rawValue != 0 ? raw
-      .velocity : nil
-    minZoom = raw.fields & MLN_ANIMATION_OPTION_MIN_ZOOM.rawValue != 0 ? raw
-      .min_zoom : nil
-    easing = raw.fields & MLN_ANIMATION_OPTION_EASING
-      .rawValue != 0 ? UnitBezier(raw: raw.easing) : nil
-    transitionId = raw.fields & MLN_ANIMATION_OPTION_TRANSITION_ID
-      .rawValue != 0 ? raw.transition_id : nil
-    endHandler = CameraTransitionHandler()
   }
 
   func nativeValue(arena: NativeInputArena) throws -> mln_animation_options {
@@ -83,22 +119,20 @@ public struct AnimationOptions: Sendable {
   }
 }
 
-/// Optional map camera constraint fields.
+/// Limits on the camera, for `MapHandle.setBounds()`.
 ///
 /// See `mln_bound_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct BoundOptions: Equatable, Hashable, Sendable {
-  /// Selects the unbounded geographic constraint, which leaves every camera
-  /// center unconstrained and lets the map pan freely across the antimeridian.
-  /// This differs from world bounds of -90/-180 to 90/180, which clamp
-  /// longitude to that range. Mutually exclusive with `BoundOptions.bounds`,
-  /// which it leaves unread.
+  /// Removes the area that limits the camera's center.
   public var unbounded: Bool
-  /// Geographic bounds that the camera center stays inside.
+  /// The area that the camera's center stays within.
   public var bounds: LatLngBounds?
   public var minZoom: Double?
   public var maxZoom: Double?
+  /// The lowest pitch, in degrees.
   public var minPitch: Double?
+  /// The highest pitch, in degrees.
   public var maxPitch: Double?
   public init(
     unbounded: Bool = false,
@@ -157,18 +191,24 @@ public struct BoundOptions: Equatable, Hashable, Sendable {
   }
 }
 
-/// A complete camera, as native reports it.
+/// A map's whole camera.
 ///
 /// See `mln_camera` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct Camera: Equatable, Hashable, Sendable {
   public var center: LatLng
+  /// The altitude of the center, in meters above sea level.
   public var centerAltitude: Double
+  /// Insets from the map's edges. The camera centers within the rest.
   public var padding: EdgeInsets
   public var zoom: Double
+  /// The rotation from north, in degrees.
   public var bearing: Double
+  /// The tilt toward the horizon, in degrees. 0 looks straight down.
   public var pitch: Double
+  /// The roll, in degrees.
   public var roll: Double
+  /// The vertical field of view, in degrees.
   public var fieldOfView: Double
   public init(
     center: LatLng = .init(),
@@ -213,24 +253,86 @@ public struct Camera: Equatable, Hashable, Sendable {
     raw.field_of_view = fieldOfView
     return raw
   }
+
+  /// Converts this `Camera` to `CameraOptions` that set each of its members.
+  public func toOptions() -> CameraOptions {
+    CameraOptions(
+      center: center,
+      centerAltitude: centerAltitude,
+      padding: padding,
+      zoom: zoom,
+      bearing: bearing,
+      pitch: pitch,
+      roll: roll,
+      fieldOfView: fieldOfView
+    )
+  }
 }
 
-/// One atomic relative camera update.
+/// All the limits on a map's camera.
+///
+/// Its members mean the same as those of `BoundOptions`.
+///
+/// See `mln_camera_bounds` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct CameraBounds: Equatable, Hashable, Sendable {
+  /// The area that the camera's center stays within. When `unbounded` is true,
+  /// it covers the whole world.
+  public var bounds: LatLngBounds
+  /// Whether no area limits the camera's center.
+  public var unbounded: Bool
+  public var minZoom: Double
+  public var maxZoom: Double
+  /// The lowest pitch, in degrees.
+  public var minPitch: Double
+  /// The highest pitch, in degrees.
+  public var maxPitch: Double
+  public init(
+    bounds: LatLngBounds = .init(),
+    unbounded: Bool = false,
+    minZoom: Double = 0,
+    maxZoom: Double = 0,
+    minPitch: Double = 0,
+    maxPitch: Double = 0
+  ) {
+    self.bounds = bounds
+    self.unbounded = unbounded
+    self.minZoom = minZoom
+    self.maxZoom = maxZoom
+    self.minPitch = minPitch
+    self.maxPitch = maxPitch
+  }
+
+  init(raw: mln_camera_bounds) {
+    bounds = LatLngBounds(raw: raw.bounds)
+    unbounded = raw.unbounded
+    minZoom = raw.min_zoom
+    maxZoom = raw.max_zoom
+    minPitch = raw.min_pitch
+    maxPitch = raw.max_pitch
+  }
+}
+
+/// A change to the camera from where it is now, for gestures.
 ///
 /// See `mln_camera_delta` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct CameraDelta: Sendable {
-  /// Pan in logical map pixels; the content moves by this offset.
+  /// Moves the map's content this far on the screen, as a drag does.
   public var offset: ScreenPoint?
-  /// Positive zoom factor; 2 zooms in one level.
+  /// Multiplies the map's scale. 2 zooms in by one level.
   public var scale: Double?
-  /// Degrees added to the bearing.
+  /// Degrees to add to the bearing.
   public var bearing: Double?
-  /// Degrees added to the pitch; positive tilts further from straight down.
+  /// Degrees to add to the pitch.
   public var pitch: Double?
-  /// Screen point in logical map pixels that scale, bearing, and pitch keep
-  /// fixed.
+  /// The screen point that `scale`, `bearing`, and `pitch` keep in place. It
+  /// needs one of them, and it combines with `offset` only in a delta without a
+  /// duration.
   public var anchor: ScreenPoint?
+  /// How the gesture keeps moving after this delta. Only a delta in the
+  /// `GesturePhase.end` phase carries it.
+  public var momentum: GestureMomentum?
   public var animation: AnimationOptions
   public var gesturePhase: GesturePhase
   public init(
@@ -239,6 +341,7 @@ public struct CameraDelta: Sendable {
     bearing: Double? = nil,
     pitch: Double? = nil,
     anchor: ScreenPoint? = nil,
+    momentum: GestureMomentum? = nil,
     animation: AnimationOptions = .init(),
     gesturePhase: GesturePhase = .init(rawValue: 0)
   ) {
@@ -247,24 +350,9 @@ public struct CameraDelta: Sendable {
     self.bearing = bearing
     self.pitch = pitch
     self.anchor = anchor
+    self.momentum = momentum
     self.animation = animation
     self.gesturePhase = gesturePhase
-  }
-
-  init(
-    raw: mln_camera_delta,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    offset = raw.fields & MLN_CAMERA_DELTA_OFFSET
-      .rawValue != 0 ? ScreenPoint(raw: raw.offset) : nil
-    scale = raw.fields & MLN_CAMERA_DELTA_SCALE.rawValue != 0 ? raw.scale : nil
-    bearing = raw.fields & MLN_CAMERA_DELTA_BEARING.rawValue != 0 ? raw
-      .bearing : nil
-    pitch = raw.fields & MLN_CAMERA_DELTA_PITCH.rawValue != 0 ? raw.pitch : nil
-    anchor = raw.fields & MLN_CAMERA_DELTA_ANCHOR
-      .rawValue != 0 ? ScreenPoint(raw: raw.anchor) : nil
-    animation = try AnimationOptions(raw: raw.animation)
-    gesturePhase = GesturePhase(rawValue: raw.gesture_phase.rawValue)
   }
 
   func nativeValue(arena: NativeInputArena) throws -> mln_camera_delta {
@@ -288,19 +376,28 @@ public struct CameraDelta: Sendable {
       raw.fields |= MLN_CAMERA_DELTA_ANCHOR.rawValue; raw.anchor = item
         .nativeValue()
     }
+    if let item = momentum {
+      raw.fields |= MLN_CAMERA_DELTA_MOMENTUM.rawValue; raw.momentum = item
+        .nativeValue()
+    }
     raw.animation = try animation.nativeValue(arena: arena)
     raw.gesture_phase = mln_gesture_phase(rawValue: gesturePhase.rawValue)
     return raw
   }
 }
 
-/// Optional fitting controls for camera-for-viewport queries.
+/// Options for finding the camera that fits an area.
 ///
 /// See `mln_camera_fit_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct CameraFitOptions: Equatable, Hashable, Sendable {
+  /// Space to leave between the area and each edge of the map. The left and
+  /// right insets must add up to less than the map's width, and the top and
+  /// bottom to less than its height.
   public var padding: EdgeInsets?
+  /// The rotation from north, in degrees.
   public var bearing: Double?
+  /// The tilt toward the horizon, in degrees.
   public var pitch: Double?
   public init(
     padding: EdgeInsets? = nil,
@@ -339,20 +436,58 @@ public struct CameraFitOptions: Equatable, Hashable, Sendable {
   }
 }
 
-/// Camera fields used by snapshots and camera updates.
+/// A camera change that fits an area, for `MapHandle.fitCameraToLatLngBounds()`
+/// and the other fit commands.
+///
+/// A jump uses only the end handler of `animation`, as in `CameraUpdate`.
+///
+/// See `mln_camera_fit_update` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct CameraFitUpdate: Sendable {
+  public var mode: CameraUpdateMode
+  public var fit: CameraFitOptions
+  public var animation: AnimationOptions
+  public init(
+    mode: CameraUpdateMode = .init(rawValue: 0),
+    fit: CameraFitOptions = .init(),
+    animation: AnimationOptions = .init()
+  ) {
+    self.mode = mode
+    self.fit = fit
+    self.animation = animation
+  }
+
+  func nativeValue(arena: NativeInputArena) throws -> mln_camera_fit_update {
+    var raw = mln_camera_fit_update()
+    raw.size = UInt32(MemoryLayout<mln_camera_fit_update>.size)
+    raw.mode = mln_camera_update_mode(rawValue: mode.rawValue)
+    raw.fit = fit.nativeValue()
+    raw.animation = try animation.nativeValue(arena: arena)
+    return raw
+  }
+}
+
+/// A camera, with only the members that `fields` selects.
 ///
 /// See `mln_camera_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct CameraOptions: Equatable, Hashable, Sendable {
   public var center: LatLng?
+  /// The altitude of the center, in meters above sea level.
   public var centerAltitude: Double?
+  /// Insets from the map's edges. The camera centers within the rest.
   public var padding: EdgeInsets?
-  /// Optional screen-space focal point in logical map pixels.
+  /// The screen point that a change to the zoom, bearing, or pitch keeps in
+  /// place. A `center` overrides it.
   public var anchor: ScreenPoint?
   public var zoom: Double?
+  /// The rotation from north, in degrees.
   public var bearing: Double?
+  /// The tilt toward the horizon, in degrees. 0 looks straight down.
   public var pitch: Double?
+  /// The roll, in degrees.
   public var roll: Double?
+  /// The vertical field of view, in degrees.
   public var fieldOfView: Double?
   public init(
     center: LatLng? = nil,
@@ -433,7 +568,7 @@ public struct CameraOptions: Equatable, Hashable, Sendable {
   }
 }
 
-/// Camera result of an ordered camera query.
+/// A map's camera, with the snapshot generation that it matches.
 ///
 /// See `mln_camera_query_result` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -451,41 +586,47 @@ public struct CameraQueryResult: Equatable, Hashable, Sendable {
   }
 }
 
-/// The end of one camera command's transitions.
+/// The end of a camera change.
 ///
 /// See `mln_camera_transition_end` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct CameraTransitionEnd: Equatable, Hashable, Sendable {
   public var outcome: CameraTransitionOutcome
-  /// Generation of the published snapshot that shows the camera where the
-  /// transitions left it. The map events of the change that ended them carry
-  /// this generation and are queued before the callback runs. Zero for
-  /// `CameraTransitionOutcome.closed`.
+  /// The generation of the first map snapshot that shows where the change left
+  /// the camera, or 0 when the map closed first.
   public var generation: UInt64
+  /// How fast a gesture's momentum still moved when it was cancelled, which the
+  /// next gesture can add to its own release velocities. Zero for every other
+  /// end.
+  public var velocity: CameraVelocity
   public init(
     outcome: CameraTransitionOutcome = .init(rawValue: 0),
-    generation: UInt64 = 0
+    generation: UInt64 = 0,
+    velocity: CameraVelocity = .init()
   ) {
     self.outcome = outcome
     self.generation = generation
+    self.velocity = velocity
   }
 
   init(raw: mln_camera_transition_end) {
     outcome = CameraTransitionOutcome(rawValue: raw.outcome.rawValue)
     generation = raw.generation
+    velocity = CameraVelocity(raw: raw.velocity)
   }
 }
 
-/// Receives the end of one camera command's transitions. The callback runs on
-/// the runtime worker.
+/// Receives the end of a camera change.
 ///
 /// See `mln_camera_transition_end_callback` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public typealias CameraTransitionEndCallback =
   @Sendable (_ end: CameraTransitionEnd) -> Void
 
-/// Callback that one camera command copies to report the end of its
-/// transitions. The callback runs on the runtime worker.
+/// A callback for the end of a camera change, for `AnimationOptions`.
+///
+/// The callback runs once for each camera command, after every part of the
+/// change that the command started has ended.
 ///
 /// See `mln_camera_transition_handler` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -526,7 +667,11 @@ private func invokeCameraTransitionHandlerCallback(
   }
 }
 
-/// How the transitions of one camera command ended.
+/// How a camera change ended.
+///
+/// A change that ends in more than one way reports
+/// `CameraTransitionOutcome.cancelled` if any of it was cancelled, and
+/// otherwise `CameraTransitionOutcome.replaced` if any of it was replaced.
 ///
 /// See `mln_camera_transition_outcome` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -539,26 +684,40 @@ public struct CameraTransitionOutcome: RawRepresentable,
     self.rawValue = rawValue
   }
 
-  /// Every property of the command reached its target, or a later camera write
-  /// replaced it.
+  /// The camera finished the change.
   public static let completed: CameraTransitionOutcome = .init(rawValue: 0)
-  /// `MapHandle.cancelTransitions()`, `MapHandle.cancelCameraTransition()`, or
-  /// `GesturePhase.cancel` ended the transitions, or the command failed before
-  /// it started them.
+  /// `MapHandle.cancelCameraTransitions()`,
+  /// `MapHandle.cancelCameraTransitionsWithId()`, a gesture's
+  /// `GesturePhase.begin` or `GesturePhase.cancel`,
+  /// `MapHandle.setFreeCameraOptions()`, or a resize that moved the camera back
+  /// inside its bounds stopped the change. A command that fails before it moves
+  /// the camera also reports this.
   public static let cancelled: CameraTransitionOutcome = .init(rawValue: 1)
-  /// The map closed before the transitions ended.
+  /// The map closed before the change ended.
   public static let closed: CameraTransitionOutcome = .init(rawValue: 2)
+  /// A later camera change set every field that a part of the change was still
+  /// animating, so that part stopped. Its other parts keep animating, and the
+  /// change reports this outcome when they end, unless one was cancelled.
+  ///
+  /// A later change that sets only some of those fields leaves the change
+  /// animating the rest. A fly's center and zoom count as one field, and so do
+  /// an anchored change's center and the fields that the anchor holds in place.
+  public static let replaced: CameraTransitionOutcome = .init(rawValue: 3)
   public var description: String {
     switch rawValue {
     case 0: return "completed"
     case 1: return "cancelled"
     case 2: return "closed"
+    case 3: return "replaced"
     default: return "CameraTransitionOutcome(\(rawValue))"
     }
   }
 }
 
-/// One atomic absolute camera update.
+/// A camera change for `MapHandle.updateCamera()`.
+///
+/// A jump uses only the end handler of `animation`, and the handler runs as
+/// soon as the camera moves.
 ///
 /// See `mln_camera_update` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -579,16 +738,6 @@ public struct CameraUpdate: Sendable {
     self.gesturePhase = gesturePhase
   }
 
-  init(
-    raw: mln_camera_update,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    mode = CameraUpdateMode(rawValue: raw.mode.rawValue)
-    camera = CameraOptions(raw: raw.camera)
-    animation = try AnimationOptions(raw: raw.animation)
-    gesturePhase = GesturePhase(rawValue: raw.gesture_phase.rawValue)
-  }
-
   func nativeValue(arena: NativeInputArena) throws -> mln_camera_update {
     var raw = mln_camera_update()
     raw.size = UInt32(MemoryLayout<mln_camera_update>.size)
@@ -600,7 +749,7 @@ public struct CameraUpdate: Sendable {
   }
 }
 
-/// Camera transition behavior for `CameraUpdate`.
+/// How a camera command moves the camera.
 ///
 /// See `mln_camera_update_mode` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -612,8 +761,11 @@ public struct CameraUpdateMode: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
+  /// Moves the camera at once.
   public static let jump: CameraUpdateMode = .init(rawValue: 0)
+  /// Animates the camera straight to the target.
   public static let ease: CameraUpdateMode = .init(rawValue: 1)
+  /// Zooms out, travels to the target, and zooms back in.
   public static let fly: CameraUpdateMode = .init(rawValue: 2)
   public var description: String {
     switch rawValue {
@@ -625,7 +777,41 @@ public struct CameraUpdateMode: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Map constraint modes used by `MapViewportOptions`.
+/// How fast each part of a camera change moves.
+///
+/// See `mln_camera_velocity` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct CameraVelocity: Equatable, Hashable, Sendable {
+  /// How fast the map's content moves on the screen, in logical pixels per
+  /// second.
+  public var pan: ScreenPoint
+  /// In zoom levels per second.
+  public var zoom: Double
+  /// In degrees per second.
+  public var bearing: Double
+  /// In degrees per second.
+  public var pitch: Double
+  public init(
+    pan: ScreenPoint = .init(),
+    zoom: Double = 0,
+    bearing: Double = 0,
+    pitch: Double = 0
+  ) {
+    self.pan = pan
+    self.zoom = zoom
+    self.bearing = bearing
+    self.pitch = pitch
+  }
+
+  init(raw: mln_camera_velocity) {
+    pan = ScreenPoint(raw: raw.pan)
+    zoom = raw.zoom
+    bearing = raw.bearing
+    pitch = raw.pitch
+  }
+}
+
+/// How the map keeps the camera within the world or within its bounds.
 ///
 /// See `mln_constrain_mode` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -638,8 +824,11 @@ public struct ConstrainMode: RawRepresentable, CustomStringConvertible,
   }
 
   public static let none: ConstrainMode = .init(rawValue: 0)
+  /// Keeps the world filling the view from top to bottom.
   public static let heightOnly: ConstrainMode = .init(rawValue: 1)
+  /// Keeps the world filling the view in both directions.
   public static let widthAndHeight: ConstrainMode = .init(rawValue: 2)
+  /// Keeps the whole view inside the bounds from `MapHandle.setBounds()`.
   public static let screen: ConstrainMode = .init(rawValue: 3)
   public var description: String {
     switch rawValue {
@@ -652,7 +841,7 @@ public struct ConstrainMode: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Screen-space inset in logical map pixels.
+/// Distances in logical pixels from each edge of the map.
 ///
 /// See `mln_edge_insets` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -690,56 +879,60 @@ public struct EdgeInsets: Equatable, Hashable, Sendable {
   }
 }
 
-/// Feature-state source, feature, and key selector.
+/// The ID of a feature in a source, as the source's data gives it.
+///
+/// The map compares feature IDs as text. A number names the same feature as the
+/// string of its shortest decimal form, so 7, 7.0, and "7" name one feature.
+///
+/// See `mln_feature_id` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public enum FeatureId: Equatable, Hashable, Sendable {
+  case stringValue(String)
+  case uintValue(UInt64)
+  case intValue(Int64)
+  /// A finite number.
+  case doubleValue(Double)
+  func nativeValue(arena: NativeInputArena) throws -> mln_feature_id {
+    var raw = mln_feature_id()
+    switch self {
+    case let .stringValue(item): raw.type = MLN_FEATURE_ID_TYPE_STRING; raw.data
+      .string_value = arena.view(item)
+    case let .uintValue(item): raw.type = MLN_FEATURE_ID_TYPE_UINT; raw.data
+      .uint_value = item
+    case let .intValue(item): raw.type = MLN_FEATURE_ID_TYPE_INT; raw.data
+      .int_value = item
+    case let .doubleValue(item): raw.type = MLN_FEATURE_ID_TYPE_DOUBLE; raw.data
+      .double_value = item
+    }
+    return raw
+  }
+}
+
+/// The features whose state to set, read, or remove.
 ///
 /// See `mln_feature_state_selector` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct FeatureStateSelector: Equatable, Hashable, Sendable {
-  /// Source ID. Required.
   public var sourceId: String
-  /// Source layer ID, or empty for none. Required for vector-source
-  /// disambiguation.
+  /// The source layer, for a vector source. Empty for other sources.
   public var sourceLayerId: String
-  /// Optional feature ID. Required by set and get, optional for remove. A
-  /// numeric feature ID matches its decimal text, such as "7" for the GeoJSON
-  /// id 7. Its field bit tells an absent ID from the empty ID "".
-  public var featureId: String?
-  /// State key, or empty to select every key. Used only by remove, and requires
-  /// feature_id.
+  /// The feature's ID. Setting or reading state needs it. Without it,
+  /// `MapHandle.removeFeatureState()` removes the state of every feature in the
+  /// source layer.
+  public var featureId: FeatureId?
+  /// The one key that `MapHandle.removeFeatureState()` removes. It needs
+  /// `feature_id`. Empty removes every key.
   public var stateKey: String
   public init(
     sourceId: String,
     sourceLayerId: String = "",
-    featureId: String? = nil,
+    featureId: FeatureId? = nil,
     stateKey: String = ""
   ) {
     self.sourceId = sourceId
     self.sourceLayerId = sourceLayerId
     self.featureId = featureId
     self.stateKey = stateKey
-  }
-
-  init(
-    raw: mln_feature_state_selector,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    sourceId = try NativeString.copyUTF8(
-      data: raw.source_id.data,
-      size: raw.source_id.size
-    )
-    sourceLayerId = try NativeString.copyUTF8(
-      data: raw.source_layer_id.data,
-      size: raw.source_layer_id.size
-    )
-    featureId = raw.fields & MLN_FEATURE_STATE_SELECTOR_FEATURE_ID
-      .rawValue != 0 ? try NativeString.copyUTF8(
-        data: raw.feature_id.data,
-        size: raw.feature_id.size
-      ) : nil
-    stateKey = try NativeString.copyUTF8(
-      data: raw.state_key.data,
-      size: raw.state_key.size
-    )
   }
 
   func nativeValue(arena: NativeInputArena) throws
@@ -752,19 +945,44 @@ public struct FeatureStateSelector: Equatable, Hashable, Sendable {
     raw.source_layer_id = arena.view(sourceLayerId)
     if let item = featureId {
       raw.fields |= MLN_FEATURE_STATE_SELECTOR_FEATURE_ID.rawValue; raw
-        .feature_id = arena.view(item)
+        .feature_id = try item.nativeValue(arena: arena)
     }
     raw.state_key = arena.view(stateKey)
     return raw
   }
 }
 
-/// Free camera position and orientation in MapLibre Native camera space.
+/// A map camera's whole position and orientation in three dimensions.
+///
+/// Its members mean the same as those of `FreeCameraOptions`.
+///
+/// See `mln_free_camera` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct FreeCamera: Equatable, Hashable, Sendable {
+  public var position: Vec3
+  public var orientation: Quaternion
+  public init(position: Vec3 = .init(), orientation: Quaternion = .init()) {
+    self.position = position
+    self.orientation = orientation
+  }
+
+  init(raw: mln_free_camera) {
+    position = Vec3(raw: raw.position)
+    orientation = Quaternion(raw: raw.orientation)
+  }
+}
+
+/// The camera's position and orientation in three dimensions.
 ///
 /// See `mln_free_camera_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct FreeCameraOptions: Equatable, Hashable, Sendable {
+  /// The camera's position in Web Mercator units, where the world is 1 wide,
+  /// (0, 0) is its northwest corner, and (1, 1) is its southeast corner. `z` is
+  /// the altitude in the same units.
   public var position: Vec3?
+  /// The camera's rotation from looking straight down with north at the top of
+  /// the screen.
   public var orientation: Quaternion?
   public init(position: Vec3? = nil, orientation: Quaternion? = nil) {
     self.position = position
@@ -794,7 +1012,61 @@ public struct FreeCameraOptions: Equatable, Hashable, Sendable {
   }
 }
 
-/// Gesture boundary carried atomically with a camera update or delta.
+/// How a gesture keeps moving the camera after the user lets go.
+///
+/// A part moves only when its velocity is set, and each part slows on its own.
+/// Every part defaults to `MomentumDecayModel.friction` with a half-life of 140
+/// ms, and these other defaults:
+///
+/// - Pan stops at 10 logical pixels per second, needs a release of at least
+///   200, and counts a release faster than 10000 as 10000.
+/// - Zoom stops at 0.01 levels per second and moves at most 2.5 levels. Its
+///   snap settles on the nearest whole level.
+/// - Bearing stops at 1 degree per second and needs a release of at least 60.
+///   Its snap settles on north within 7 degrees.
+/// - Pitch stops at 1 degree per second and needs a release of at least 5. Its
+///   snap settles flat within 7 degrees.
+///
+/// See `mln_gesture_momentum` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct GestureMomentum: Equatable, Hashable, Sendable {
+  public var pan: PanMomentum
+  public var zoom: AnchoredMomentum
+  public var bearing: AnchoredMomentum
+  public var pitch: AnchoredMomentum
+  public init(
+    pan: PanMomentum = .init(),
+    zoom: AnchoredMomentum = .init(),
+    bearing: AnchoredMomentum = .init(),
+    pitch: AnchoredMomentum = .init()
+  ) {
+    self.pan = pan
+    self.zoom = zoom
+    self.bearing = bearing
+    self.pitch = pitch
+  }
+
+  init(raw: mln_gesture_momentum) {
+    pan = PanMomentum(raw: raw.pan)
+    zoom = AnchoredMomentum(raw: raw.zoom)
+    bearing = AnchoredMomentum(raw: raw.bearing)
+    pitch = AnchoredMomentum(raw: raw.pitch)
+  }
+
+  func nativeValue() -> mln_gesture_momentum {
+    var raw = mln_gesture_momentum()
+    raw.pan = pan.nativeValue()
+    raw.zoom = zoom.nativeValue()
+    raw.bearing = bearing.nativeValue()
+    raw.pitch = pitch.nativeValue()
+    return raw
+  }
+}
+
+/// Where a camera change falls in a gesture that the user makes.
+///
+/// `GesturePhase.begin` and `GesturePhase.update` mark a gesture in progress,
+/// and `GesturePhase.end` and `GesturePhase.cancel` end it.
 ///
 /// See `mln_gesture_phase` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -806,17 +1078,17 @@ public struct GesturePhase: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
-  /// The update carries no gesture boundary and leaves the flag as it is.
+  /// The change isn't part of a gesture.
   public static let none: GesturePhase = .init(rawValue: 0)
-  /// Marks a gesture as in progress before the camera write. It does not cancel
-  /// running transitions; use `MapHandle.cancelTransitions()` for that.
+  /// The gesture starts. This cancels every running camera animation before the
+  /// change applies.
   public static let begin: GesturePhase = .init(rawValue: 1)
-  /// Keeps the gesture marked as in progress before the camera write.
+  /// The gesture continues. To start a gesture that keeps the running camera
+  /// animations, start it with this phase instead of `GesturePhase.begin`.
   public static let update: GesturePhase = .init(rawValue: 2)
-  /// Clears the gesture flag after the camera write.
   public static let end: GesturePhase = .init(rawValue: 3)
-  /// Cancels transitions running after the camera write, then clears the
-  /// gesture flag.
+  /// The platform cancelled the gesture. This also cancels every running camera
+  /// animation after the change applies.
   public static let cancel: GesturePhase = .init(rawValue: 4)
   public var description: String {
     switch rawValue {
@@ -830,14 +1102,12 @@ public struct GesturePhase: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Geographic coordinate in degrees used by map and projection APIs.
+/// A geographic coordinate, in degrees.
 ///
 /// See `mln_lat_lng` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct LatLng: Equatable, Hashable, Sendable {
-  /// Latitude in degrees, finite and within \[-90, 90\] on input.
   public var latitude: Double
-  /// Longitude in degrees. Input longitude must be finite.
   public var longitude: Double
   public init(latitude: Double = 0, longitude: Double = 0) {
     self.latitude = latitude
@@ -857,7 +1127,7 @@ public struct LatLng: Equatable, Hashable, Sendable {
   }
 }
 
-/// Geographic bounds in degrees.
+/// A rectangle of coordinates, from its southwest to its northeast corner.
 ///
 /// See `mln_lat_lng_bounds` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -882,16 +1152,13 @@ public struct LatLngBounds: Equatable, Hashable, Sendable {
   }
 }
 
-/// Logical extent in UI pixels and the device-pixel scale.
+/// A size in logical pixels, and the physical pixels in each logical pixel.
 ///
 /// See `mln_logical_extent` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct LogicalExtent: Equatable, Hashable, Sendable {
-  /// Width in UI pixels.
   public var width: UInt32
-  /// Height in UI pixels.
   public var height: UInt32
-  /// Device pixels per UI pixel.
   public var scaleFactor: Double
   public init(width: UInt32 = 0, height: UInt32 = 0, scaleFactor: Double = 0) {
     self.width = width
@@ -914,7 +1181,32 @@ public struct LogicalExtent: Equatable, Hashable, Sendable {
   }
 }
 
-/// Debug overlay mask values for `MapHandle.setDebugOptions()`.
+/// A size in logical pixels, which the map's scale factor turns into pixels.
+///
+/// See `mln_logical_size` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct LogicalSize: Equatable, Hashable, Sendable {
+  public var width: UInt32
+  public var height: UInt32
+  public init(width: UInt32 = 0, height: UInt32 = 0) {
+    self.width = width
+    self.height = height
+  }
+
+  init(raw: mln_logical_size) {
+    width = raw.width
+    height = raw.height
+  }
+
+  func nativeValue() -> mln_logical_size {
+    var raw = mln_logical_size()
+    raw.width = width
+    raw.height = height
+    return raw
+  }
+}
+
+/// A debug overlay that the map draws.
 ///
 /// See `mln_map_debug_flag` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -935,7 +1227,7 @@ public struct MapDebugFlag: OptionSet, NativeOpenValue, Equatable, Hashable,
   public static let depthBuffer: MapDebugFlag = .init(rawValue: 128)
 }
 
-/// Map rendering modes used when creating a map.
+/// When a map renders.
 ///
 /// See `mln_map_mode` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -947,11 +1239,11 @@ public struct MapMode: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
-  /// Continuously updates as data arrives and map state changes.
+  /// Renders whenever the map changes.
   public static let continuous: MapMode = .init(rawValue: 0)
-  /// Produces one-off still images of an arbitrary viewport.
+  /// Renders only when `MapHandle.requestStillImage()` asks for an image.
   public static let `static`: MapMode = .init(rawValue: 1)
-  /// Produces one-off still images for a single tile.
+  /// Renders still images of single tiles, as `MapMode.static` does.
   public static let tile: MapMode = .init(rawValue: 2)
   public var description: String {
     switch rawValue {
@@ -963,31 +1255,35 @@ public struct MapMode: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Options used when creating a map.
+/// Options for `RuntimeHandle.createMap()`.
 ///
 /// See `mln_map_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct MapOptions: Equatable, Hashable, Sendable {
-  /// Initial logical extent. Required. Width and height must be nonzero, and
-  /// scale_factor must be finite and positive. scale_factor is fixed for the
-  /// map's lifetime.
+  /// The map's first size, and its scale factor. The scale factor stays fixed
+  /// for the map's life, and every render session of the map renders at it.
   public var initialExtent: LogicalExtent
   public var mapMode: MapMode
-  /// Decodes MapLibre Tile (MLT) tiles whose integer streams use FastPFOR
-  /// encodings.
+  /// Whether the map decodes MapLibre Tiles (MLT) that use FastPFOR integer
+  /// encoding. Without it, such tiles fail to load.
   public var fastPforEnabled: Bool
-  /// Map-originated event types this map queues.
+  /// The events that the map reports. Without it, the map reports them all.
   public var eventMask: RuntimeEventFlag?
+  /// Whether the map keeps tiles in memory after they leave the view, so they
+  /// show again without loading. Without it, the map keeps them.
+  public var tileCacheEnabled: Bool?
   public init(
     initialExtent: LogicalExtent,
     mapMode: MapMode = .init(rawValue: 0),
     fastPforEnabled: Bool = false,
-    eventMask: RuntimeEventFlag? = nil
+    eventMask: RuntimeEventFlag? = nil,
+    tileCacheEnabled: Bool? = nil
   ) {
     self.initialExtent = initialExtent
     self.mapMode = mapMode
     self.fastPforEnabled = fastPforEnabled
     self.eventMask = eventMask
+    self.tileCacheEnabled = tileCacheEnabled
   }
 
   init(raw: mln_map_options) {
@@ -996,6 +1292,8 @@ public struct MapOptions: Equatable, Hashable, Sendable {
     fastPforEnabled = raw.fast_pfor_enabled
     eventMask = raw.fields & MLN_MAP_OPTION_EVENT_MASK
       .rawValue != 0 ? RuntimeEventFlag(rawValue: raw.event_mask) : nil
+    tileCacheEnabled = raw.fields & MLN_MAP_OPTION_TILE_CACHE_ENABLED
+      .rawValue != 0 ? raw.tile_cache_enabled : nil
   }
 
   func nativeValue() -> mln_map_options {
@@ -1009,38 +1307,36 @@ public struct MapOptions: Equatable, Hashable, Sendable {
       raw.fields |= MLN_MAP_OPTION_EVENT_MASK.rawValue; raw.event_mask = item
         .rawValue
     }
+    if let item = tileCacheEnabled {
+      raw.fields |= MLN_MAP_OPTION_TILE_CACHE_ENABLED.rawValue; raw
+        .tile_cache_enabled = item
+    }
     return raw
   }
 }
 
-/// Immutable map state copied from the latest published generation.
+/// A map's state, as `MapHandle.getSnapshot()` reads it.
 ///
 /// See `mln_map_snapshot` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct MapSnapshot: Equatable, Hashable, Sendable {
-  /// Debug overlays that the map draws.
-  public var debugOptions: MapDebugFlag
+  public var debugFlags: MapDebugFlag
+  /// Grows with each change to the map's state.
   public var generation: UInt64
-  /// True once every requested style and tile resource finished loading.
+  /// Whether the style and every resource that the view needs have loaded.
   public var fullyLoaded: Bool
   public var renderingStatsViewEnabled: Bool
-  /// True while the map is inside a gesture.
   public var gestureInProgress: Bool
-  /// True while a camera command with a duration is still animating.
   public var transitionInProgress: Bool
   public var eventMask: RuntimeEventFlag
-  /// Generation of the latest render update the map published. A rendered frame
-  /// at or past it draws map state that includes every command this snapshot
-  /// observes, though animations and resource loads finish in later frames.
+  /// Counts the render updates that the map has made for its render session.
   public var latestRenderUpdateGeneration: UInt64
-  public var tile: MapTileOptions
-  public var bounds: BoundOptions
-  public var freeCamera: FreeCameraOptions
-  /// The map's camera, extent, projection mode, and viewport options.
-  /// `MapProjectionHandle.create()` converts coordinates for this view.
+  public var tile: MapTileSettings
+  public var bounds: CameraBounds
+  public var freeCamera: FreeCamera
   public var view: MapView
   public init(
-    debugOptions: MapDebugFlag = .init(rawValue: 0),
+    debugFlags: MapDebugFlag = .init(rawValue: 0),
     generation: UInt64 = 0,
     fullyLoaded: Bool = false,
     renderingStatsViewEnabled: Bool = false,
@@ -1048,12 +1344,12 @@ public struct MapSnapshot: Equatable, Hashable, Sendable {
     transitionInProgress: Bool = false,
     eventMask: RuntimeEventFlag = .init(rawValue: 0),
     latestRenderUpdateGeneration: UInt64 = 0,
-    tile: MapTileOptions = .init(),
-    bounds: BoundOptions = .init(),
-    freeCamera: FreeCameraOptions = .init(),
+    tile: MapTileSettings = .init(),
+    bounds: CameraBounds = .init(),
+    freeCamera: FreeCamera = .init(),
     view: MapView = .init()
   ) {
-    self.debugOptions = debugOptions
+    self.debugFlags = debugFlags
     self.generation = generation
     self.fullyLoaded = fullyLoaded
     self.renderingStatsViewEnabled = renderingStatsViewEnabled
@@ -1068,7 +1364,7 @@ public struct MapSnapshot: Equatable, Hashable, Sendable {
   }
 
   init(raw: mln_map_snapshot) {
-    debugOptions = MapDebugFlag(rawValue: raw.debug_options)
+    debugFlags = MapDebugFlag(rawValue: raw.debug_flags)
     generation = raw.generation
     fullyLoaded = raw.fully_loaded
     renderingStatsViewEnabled = raw.rendering_stats_view_enabled
@@ -1076,24 +1372,33 @@ public struct MapSnapshot: Equatable, Hashable, Sendable {
     transitionInProgress = raw.transition_in_progress
     eventMask = RuntimeEventFlag(rawValue: raw.event_mask)
     latestRenderUpdateGeneration = raw.latest_render_update_generation
-    tile = MapTileOptions(raw: raw.tile)
-    bounds = BoundOptions(raw: raw.bounds)
-    freeCamera = FreeCameraOptions(raw: raw.free_camera)
+    tile = MapTileSettings(raw: raw.tile)
+    bounds = CameraBounds(raw: raw.bounds)
+    freeCamera = FreeCamera(raw: raw.free_camera)
     view = MapView(raw: raw.view)
   }
 }
 
-/// Tile prefetch and LOD tuning controls.
+/// How the map picks the tiles to load.
+///
+/// The `lod_` members lower the level of detail away from the camera, so the
+/// map loads fewer tiles when the pitch is high.
 ///
 /// See `mln_map_tile_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct MapTileOptions: Equatable, Hashable, Sendable {
-  /// Prefetch zoom delta, at most 255.
+  /// How many zoom levels lower the map also loads tiles for, so it can show a
+  /// coarse map while the current tiles load. 0 loads only the current tiles.
   public var prefetchZoomDelta: UInt32?
+  /// The radius around the view point, in tiles, that keeps full detail.
   public var lodMinRadius: Double?
+  /// Scales the distance to the view point. Above 1 lowers the detail.
   public var lodScale: Double?
+  /// The pitch, in degrees, above which the map lowers the detail.
   public var lodPitchThreshold: Double?
+  /// Zoom levels to add for picking the detail. Below 0 loads fewer tiles.
   public var lodZoomShift: Double?
+  /// `TileLodMode.distance` ignores `lod_min_radius`.
   public var lodMode: TileLodMode?
   public init(
     prefetchZoomDelta: UInt32? = nil,
@@ -1158,28 +1463,60 @@ public struct MapTileOptions: Equatable, Hashable, Sendable {
   }
 }
 
-/// Everything that a projection depends on: the transform that a published
-/// snapshot or a rendered frame describes.
+/// All the settings for how a map picks the tiles to load.
+///
+/// Its members mean the same as those of `MapTileOptions`.
+///
+/// See `mln_map_tile_settings` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct MapTileSettings: Equatable, Hashable, Sendable {
+  public var prefetchZoomDelta: UInt32
+  public var lodMinRadius: Double
+  public var lodScale: Double
+  /// The pitch, in degrees, above which the map lowers the detail.
+  public var lodPitchThreshold: Double
+  public var lodZoomShift: Double
+  public var lodMode: TileLodMode
+  public init(
+    prefetchZoomDelta: UInt32 = 0,
+    lodMinRadius: Double = 0,
+    lodScale: Double = 0,
+    lodPitchThreshold: Double = 0,
+    lodZoomShift: Double = 0,
+    lodMode: TileLodMode = .init(rawValue: 0)
+  ) {
+    self.prefetchZoomDelta = prefetchZoomDelta
+    self.lodMinRadius = lodMinRadius
+    self.lodScale = lodScale
+    self.lodPitchThreshold = lodPitchThreshold
+    self.lodZoomShift = lodZoomShift
+    self.lodMode = lodMode
+  }
+
+  init(raw: mln_map_tile_settings) {
+    prefetchZoomDelta = raw.prefetch_zoom_delta
+    lodMinRadius = raw.lod_min_radius
+    lodScale = raw.lod_scale
+    lodPitchThreshold = raw.lod_pitch_threshold
+    lodZoomShift = raw.lod_zoom_shift
+    lodMode = TileLodMode(rawValue: raw.lod_mode.rawValue)
+  }
+}
+
+/// One view of a map: its camera, size, and projection.
 ///
 /// See `mln_map_view` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct MapView: Equatable, Hashable, Sendable {
-  /// The camera. Its center is unwrapped: the longitude keeps the visible world
-  /// copy and may fall outside -180 to 180.
   public var camera: Camera
-  /// Logical size and device-pixel scale. A snapshot carries the map's scale
-  /// factor, and a frame carries the scale factor of the target that drew it.
   public var extent: LogicalExtent
-  /// Axonometric mode and skew, with every field set.
   public var projectionMode: ProjectionMode
-  /// North orientation, constrain mode, viewport mode, and frustum offset, with
-  /// every field set.
-  public var viewport: MapViewportOptions
+  public var viewport: MapViewport
   public init(
     camera: Camera = .init(),
     extent: LogicalExtent = .init(),
     projectionMode: ProjectionMode = .init(),
-    viewport: MapViewportOptions = .init()
+    viewport: MapViewport = .init()
   ) {
     self.camera = camera
     self.extent = extent
@@ -1191,7 +1528,7 @@ public struct MapView: Equatable, Hashable, Sendable {
     camera = Camera(raw: raw.camera)
     extent = LogicalExtent(raw: raw.extent)
     projectionMode = ProjectionMode(raw: raw.projection_mode)
-    viewport = MapViewportOptions(raw: raw.viewport)
+    viewport = MapViewport(raw: raw.viewport)
   }
 
   func nativeValue() -> mln_map_view {
@@ -1205,7 +1542,50 @@ public struct MapView: Equatable, Hashable, Sendable {
   }
 }
 
-/// Live map viewport and render-transform controls.
+/// A map's whole viewport.
+///
+/// Its members mean the same as those of `MapViewportOptions`.
+///
+/// See `mln_map_viewport` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct MapViewport: Equatable, Hashable, Sendable {
+  public var northOrientation: NorthOrientation
+  public var constrainMode: ConstrainMode
+  public var viewportMode: ViewportMode
+  public var frustumOffset: EdgeInsets
+  public init(
+    northOrientation: NorthOrientation = .init(rawValue: 0),
+    constrainMode: ConstrainMode = .init(rawValue: 0),
+    viewportMode: ViewportMode = .init(rawValue: 0),
+    frustumOffset: EdgeInsets = .init()
+  ) {
+    self.northOrientation = northOrientation
+    self.constrainMode = constrainMode
+    self.viewportMode = viewportMode
+    self.frustumOffset = frustumOffset
+  }
+
+  init(raw: mln_map_viewport) {
+    northOrientation = NorthOrientation(rawValue: raw.north_orientation
+      .rawValue)
+    constrainMode = ConstrainMode(rawValue: raw.constrain_mode.rawValue)
+    viewportMode = ViewportMode(rawValue: raw.viewport_mode.rawValue)
+    frustumOffset = EdgeInsets(raw: raw.frustum_offset)
+  }
+
+  func nativeValue() -> mln_map_viewport {
+    var raw = mln_map_viewport()
+    raw
+      .north_orientation = mln_north_orientation(rawValue: northOrientation
+        .rawValue)
+    raw.constrain_mode = mln_constrain_mode(rawValue: constrainMode.rawValue)
+    raw.viewport_mode = mln_viewport_mode(rawValue: viewportMode.rawValue)
+    raw.frustum_offset = frustumOffset.nativeValue()
+    return raw
+  }
+}
+
+/// How the map orients and constrains its view.
 ///
 /// See `mln_map_viewport_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -1263,7 +1643,217 @@ public struct MapViewportOptions: Equatable, Hashable, Sendable {
   }
 }
 
-/// Map north orientation values used by `MapViewportOptions`.
+/// How one part of a gesture's momentum slows from its release speed.
+///
+/// Speeds and distances are in the part's unit: logical pixels for pan, zoom
+/// levels for zoom, and degrees for bearing and pitch. A setting whose bit
+/// isn't set takes the part's default, which `GestureMomentum` lists.
+/// `min_speed` is finite and not negative, and every other number is finite and
+/// positive. A friction decay can serve every release, as a preset that matches
+/// a platform's scrolling. An eased glide takes its direction from the part's
+/// velocity, and its distance and duration from the caller's plan.
+///
+/// See `mln_momentum_decay` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct MomentumDecay: Equatable, Hashable, Sendable {
+  public var model: MomentumDecayModel?
+  /// For `MomentumDecayModel.friction`, how long the speed takes to halve.
+  public var halfLifeMs: Double?
+  /// For `MomentumDecayModel.friction`, the speed at which it ends.
+  public var stopSpeed: Double?
+  /// Required for `MomentumDecayModel.ease`.
+  public var distance: Double?
+  /// Required for `MomentumDecayModel.ease`.
+  public var durationMs: Double?
+  /// For `MomentumDecayModel.ease`, the share of `distance` covered over the
+  /// share of `duration_ms`. Its control points are between 0 and 1, so the
+  /// glide never passes its distance. Defaults to (0, 0, 0.25, 1), the curve
+  /// that camera animations ease along by default. Android's scroll fling
+  /// follows (0.175, 0.5, 0.35, 1).
+  public var easing: UnitBezier?
+  /// A slower release starts no momentum.
+  public var minSpeed: Double?
+  /// For `MomentumDecayModel.friction`, a faster release counts as this.
+  public var maxSpeed: Double?
+  /// The farthest the part moves. A friction release that would move farther
+  /// starts slower, so it ends sooner, and a planned glide moves at most this
+  /// far over its duration.
+  public var maxDistance: Double?
+  public init(
+    model: MomentumDecayModel? = nil,
+    halfLifeMs: Double? = nil,
+    stopSpeed: Double? = nil,
+    distance: Double? = nil,
+    durationMs: Double? = nil,
+    easing: UnitBezier? = nil,
+    minSpeed: Double? = nil,
+    maxSpeed: Double? = nil,
+    maxDistance: Double? = nil
+  ) {
+    self.model = model
+    self.halfLifeMs = halfLifeMs
+    self.stopSpeed = stopSpeed
+    self.distance = distance
+    self.durationMs = durationMs
+    self.easing = easing
+    self.minSpeed = minSpeed
+    self.maxSpeed = maxSpeed
+    self.maxDistance = maxDistance
+  }
+
+  init(raw: mln_momentum_decay) {
+    model = raw.fields & MLN_MOMENTUM_DECAY_MODEL
+      .rawValue != 0 ? MomentumDecayModel(rawValue: raw.model.rawValue) : nil
+    halfLifeMs = raw.fields & MLN_MOMENTUM_DECAY_HALF_LIFE_MS
+      .rawValue != 0 ? raw.half_life_ms : nil
+    stopSpeed = raw.fields & MLN_MOMENTUM_DECAY_STOP_SPEED.rawValue != 0 ? raw
+      .stop_speed : nil
+    distance = raw.fields & MLN_MOMENTUM_DECAY_DISTANCE.rawValue != 0 ? raw
+      .distance : nil
+    durationMs = raw.fields & MLN_MOMENTUM_DECAY_DURATION_MS.rawValue != 0 ? raw
+      .duration_ms : nil
+    easing = raw.fields & MLN_MOMENTUM_DECAY_EASING
+      .rawValue != 0 ? UnitBezier(raw: raw.easing) : nil
+    minSpeed = raw.fields & MLN_MOMENTUM_DECAY_MIN_SPEED.rawValue != 0 ? raw
+      .min_speed : nil
+    maxSpeed = raw.fields & MLN_MOMENTUM_DECAY_MAX_SPEED.rawValue != 0 ? raw
+      .max_speed : nil
+    maxDistance = raw.fields & MLN_MOMENTUM_DECAY_MAX_DISTANCE
+      .rawValue != 0 ? raw.max_distance : nil
+  }
+
+  func nativeValue() -> mln_momentum_decay {
+    var raw = mln_momentum_decay()
+    raw.fields = 0
+    if let item = model {
+      raw.fields |= MLN_MOMENTUM_DECAY_MODEL.rawValue; raw
+        .model = mln_momentum_decay_model(rawValue: item.rawValue)
+    }
+    if let item = halfLifeMs {
+      raw.fields |= MLN_MOMENTUM_DECAY_HALF_LIFE_MS.rawValue; raw
+        .half_life_ms = item
+    }
+    if let item = stopSpeed {
+      raw.fields |= MLN_MOMENTUM_DECAY_STOP_SPEED.rawValue; raw
+        .stop_speed = item
+    }
+    if let item = distance {
+      raw.fields |= MLN_MOMENTUM_DECAY_DISTANCE.rawValue; raw.distance = item
+    }
+    if let item = durationMs {
+      raw.fields |= MLN_MOMENTUM_DECAY_DURATION_MS.rawValue; raw
+        .duration_ms = item
+    }
+    if let item = easing {
+      raw.fields |= MLN_MOMENTUM_DECAY_EASING.rawValue; raw.easing = item
+        .nativeValue()
+    }
+    if let item = minSpeed {
+      raw.fields |= MLN_MOMENTUM_DECAY_MIN_SPEED.rawValue; raw.min_speed = item
+    }
+    if let item = maxSpeed {
+      raw.fields |= MLN_MOMENTUM_DECAY_MAX_SPEED.rawValue; raw.max_speed = item
+    }
+    if let item = maxDistance {
+      raw.fields |= MLN_MOMENTUM_DECAY_MAX_DISTANCE.rawValue; raw
+        .max_distance = item
+    }
+    return raw
+  }
+}
+
+/// How a part of a gesture's momentum slows from its release speed.
+///
+/// See `mln_momentum_decay_model` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct MomentumDecayModel: RawRepresentable, CustomStringConvertible,
+  NativeOpenValue, Equatable, Hashable, Sendable
+{
+  public let rawValue: UInt32
+  public init(rawValue: UInt32) {
+    self.rawValue = rawValue
+  }
+
+  /// The speed halves every `half_life_ms`, until it drops to `stop_speed`.
+  /// UIScrollView's normal deceleration is a half-life of 346 ms, and its fast
+  /// deceleration 69 ms.
+  public static let friction: MomentumDecayModel = .init(rawValue: 0)
+  /// The part eases `distance` over `duration_ms`, along `easing`, as a camera
+  /// animation does. The caller plans the glide, for example from the
+  /// platform's own fling physics, such as Android's OverScroller.
+  public static let ease: MomentumDecayModel = .init(rawValue: 1)
+  public var description: String {
+    switch rawValue {
+    case 0: return "friction"
+    case 1: return "ease"
+    default: return "MomentumDecayModel(\(rawValue))"
+    }
+  }
+}
+
+/// Where a part settles after a gesture that changed it.
+///
+/// The targets are every `spacing` from `offset`, in the part's unit. Bearing
+/// targets wrap around the circle. Once the part's glide ends, or right away
+/// when it doesn't move, the part eases to the nearest target if it is within
+/// `tolerance` of it, and otherwise stays where it is. A setting whose bit
+/// isn't set takes the part's default, which `GestureMomentum` lists.
+///
+/// See `mln_momentum_snap` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct MomentumSnap: Equatable, Hashable, Sendable {
+  /// Positive.
+  public var spacing: Double?
+  /// Defaults to 0.
+  public var offset: Double?
+  /// Not negative.
+  public var tolerance: Double?
+  /// Zero settles without easing. Defaults to 300.
+  public var durationMs: Double?
+  public init(
+    spacing: Double? = nil,
+    offset: Double? = nil,
+    tolerance: Double? = nil,
+    durationMs: Double? = nil
+  ) {
+    self.spacing = spacing
+    self.offset = offset
+    self.tolerance = tolerance
+    self.durationMs = durationMs
+  }
+
+  init(raw: mln_momentum_snap) {
+    spacing = raw.fields & MLN_MOMENTUM_SNAP_SPACING.rawValue != 0 ? raw
+      .spacing : nil
+    offset = raw.fields & MLN_MOMENTUM_SNAP_OFFSET.rawValue != 0 ? raw
+      .offset : nil
+    tolerance = raw.fields & MLN_MOMENTUM_SNAP_TOLERANCE.rawValue != 0 ? raw
+      .tolerance : nil
+    durationMs = raw.fields & MLN_MOMENTUM_SNAP_DURATION_MS.rawValue != 0 ? raw
+      .duration_ms : nil
+  }
+
+  func nativeValue() -> mln_momentum_snap {
+    var raw = mln_momentum_snap()
+    raw.fields = 0
+    if let item = spacing {
+      raw.fields |= MLN_MOMENTUM_SNAP_SPACING.rawValue; raw.spacing = item
+    }
+    if let item = offset {
+      raw.fields |= MLN_MOMENTUM_SNAP_OFFSET.rawValue; raw.offset = item
+    }
+    if let item = tolerance {
+      raw.fields |= MLN_MOMENTUM_SNAP_TOLERANCE.rawValue; raw.tolerance = item
+    }
+    if let item = durationMs {
+      raw.fields |= MLN_MOMENTUM_SNAP_DURATION_MS.rawValue; raw
+        .duration_ms = item
+    }
+    return raw
+  }
+}
+
+/// The screen direction that north points to when the bearing is 0.
 ///
 /// See `mln_north_orientation` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -1290,18 +1880,17 @@ public struct NorthOrientation: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Geometry offline region definition.
+/// An offline region that covers a GeoJSON geometry.
+///
+/// The members other than `geometry` mean the same as those of
+/// `OfflineTilePyramidRegionDefinition`.
 ///
 /// See `mln_offline_geometry_region_definition` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct OfflineGeometryRegionDefinition: Equatable, Hashable, Sendable {
-  /// Style URL. Copied during region creation.
   public var styleUrl: String
-  /// UTF-8 GeoJSON Geometry. Required.
   public var geometry: String
   public var minZoom: Double
-  /// Maximum zoom. Positive infinity lets each tile source use its own maximum
-  /// zoom.
   public var maxZoom: Double
   public var pixelRatio: Float
   public var includeIdeographs: Bool
@@ -1353,7 +1942,7 @@ public struct OfflineGeometryRegionDefinition: Equatable, Hashable, Sendable {
   }
 }
 
-/// Tagged offline region definition.
+/// The area, zoom range, and style that an offline region covers.
 ///
 /// See `mln_offline_region_definition` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -1407,14 +1996,13 @@ public enum OfflineRegionDefinition: Equatable, Hashable, Sendable {
   }
 }
 
-/// Region data delivered by an offline completion.
+/// An offline region in the runtime's cache file.
 ///
 /// See `mln_offline_region_info` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct OfflineRegionInfo: Equatable, Hashable, Sendable {
   public var id: Int64
   public var definition: OfflineRegionDefinition
-  /// Metadata bytes.
   public var metadata: Data
   public init(
     id: Int64 = 0,
@@ -1439,21 +2027,23 @@ public struct OfflineRegionInfo: Equatable, Hashable, Sendable {
   }
 }
 
-/// Tile-pyramid offline region definition.
+/// An offline region that covers a rectangle of the map.
 ///
 /// See `mln_offline_tile_pyramid_region_definition` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct OfflineTilePyramidRegionDefinition: Equatable, Hashable,
   Sendable
 {
-  /// Style URL. Copied during region creation.
+  /// The style whose resources the region holds. Maps use the region when they
+  /// load the same style URL.
   public var styleUrl: String
   public var bounds: LatLngBounds
   public var minZoom: Double
-  /// Maximum zoom. Positive infinity lets each tile source use its own maximum
-  /// zoom.
+  /// INFINITY covers every zoom level that the style's sources have.
   public var maxZoom: Double
+  /// The pixel ratio of the images to download, such as 2 for dense screens.
   public var pixelRatio: Float
+  /// Whether the region holds the glyphs of CJK ideographs.
   public var includeIdeographs: Bool
   public init(
     styleUrl: String = "",
@@ -1500,14 +2090,44 @@ public struct OfflineTilePyramidRegionDefinition: Equatable, Hashable,
   }
 }
 
-/// Lower-level Spherical Mercator projected-meter coordinate.
+/// How a gesture's pan keeps moving the map's content after release.
+///
+/// See `mln_pan_momentum` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct PanMomentum: Equatable, Hashable, Sendable {
+  /// How fast the map's content moved on the screen at release, in logical
+  /// pixels per second. The pan moves only when this is set.
+  public var velocity: ScreenPoint?
+  public var decay: MomentumDecay
+  public init(velocity: ScreenPoint? = nil, decay: MomentumDecay = .init()) {
+    self.velocity = velocity
+    self.decay = decay
+  }
+
+  init(raw: mln_pan_momentum) {
+    velocity = raw.fields & MLN_PAN_MOMENTUM_VELOCITY
+      .rawValue != 0 ? ScreenPoint(raw: raw.velocity) : nil
+    decay = MomentumDecay(raw: raw.decay)
+  }
+
+  func nativeValue() -> mln_pan_momentum {
+    var raw = mln_pan_momentum()
+    raw.fields = 0
+    if let item = velocity {
+      raw.fields |= MLN_PAN_MOMENTUM_VELOCITY.rawValue; raw.velocity = item
+        .nativeValue()
+    }
+    raw.decay = decay.nativeValue()
+    return raw
+  }
+}
+
+/// A point in the Web Mercator projection, in meters.
 ///
 /// See `mln_projected_meters` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct ProjectedMeters: Equatable, Hashable, Sendable {
-  /// Distance measured northward from the equator, in meters.
   public var northing: Double
-  /// Distance measured eastward from the prime meridian, in meters.
   public var easting: Double
   public init(northing: Double = 0, easting: Double = 0) {
     self.northing = northing
@@ -1527,16 +2147,45 @@ public struct ProjectedMeters: Equatable, Hashable, Sendable {
   }
 }
 
-/// MapLibre axonometric rendering options used for snapshots and commands.
+/// A map's whole projection mode.
+///
+/// Its members mean the same as those of `ProjectionModeOptions`.
 ///
 /// See `mln_projection_mode` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct ProjectionMode: Equatable, Hashable, Sendable {
-  /// Enables a non-perspective axonometric render transform.
+  public var axonometric: Bool
+  public var xSkew: Double
+  public var ySkew: Double
+  public init(axonometric: Bool = false, xSkew: Double = 0, ySkew: Double = 0) {
+    self.axonometric = axonometric
+    self.xSkew = xSkew
+    self.ySkew = ySkew
+  }
+
+  init(raw: mln_projection_mode) {
+    axonometric = raw.axonometric
+    xSkew = raw.x_skew
+    ySkew = raw.y_skew
+  }
+
+  func nativeValue() -> mln_projection_mode {
+    var raw = mln_projection_mode()
+    raw.axonometric = axonometric
+    raw.x_skew = xSkew
+    raw.y_skew = ySkew
+    return raw
+  }
+}
+
+/// Settings that skew the map or draw it without perspective.
+///
+/// See `mln_projection_mode_options` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct ProjectionModeOptions: Equatable, Hashable, Sendable {
+  /// Whether the map draws without perspective.
   public var axonometric: Bool?
-  /// X-skew factor of the axonometric transform.
   public var xSkew: Double?
-  /// Y-skew factor of the axonometric transform.
   public var ySkew: Double?
   public init(
     axonometric: Bool? = nil,
@@ -1548,34 +2197,36 @@ public struct ProjectionMode: Equatable, Hashable, Sendable {
     self.ySkew = ySkew
   }
 
-  init(raw: mln_projection_mode) {
-    axonometric = raw.fields & MLN_PROJECTION_MODE_AXONOMETRIC
+  init(raw: mln_projection_mode_options) {
+    axonometric = raw.fields & MLN_PROJECTION_MODE_OPTION_AXONOMETRIC
       .rawValue != 0 ? raw.axonometric : nil
-    xSkew = raw.fields & MLN_PROJECTION_MODE_X_SKEW.rawValue != 0 ? raw
+    xSkew = raw.fields & MLN_PROJECTION_MODE_OPTION_X_SKEW.rawValue != 0 ? raw
       .x_skew : nil
-    ySkew = raw.fields & MLN_PROJECTION_MODE_Y_SKEW.rawValue != 0 ? raw
+    ySkew = raw.fields & MLN_PROJECTION_MODE_OPTION_Y_SKEW.rawValue != 0 ? raw
       .y_skew : nil
   }
 
-  func nativeValue() -> mln_projection_mode {
-    var raw = mln_projection_mode()
+  func nativeValue() -> mln_projection_mode_options {
+    var raw = mln_projection_mode_options()
     raw.fields = 0
-    raw.size = UInt32(MemoryLayout<mln_projection_mode>.size)
+    raw.size = UInt32(MemoryLayout<mln_projection_mode_options>.size)
     if let item = axonometric {
-      raw.fields |= MLN_PROJECTION_MODE_AXONOMETRIC.rawValue; raw
+      raw.fields |= MLN_PROJECTION_MODE_OPTION_AXONOMETRIC.rawValue; raw
         .axonometric = item
     }
     if let item = xSkew {
-      raw.fields |= MLN_PROJECTION_MODE_X_SKEW.rawValue; raw.x_skew = item
+      raw.fields |= MLN_PROJECTION_MODE_OPTION_X_SKEW.rawValue; raw
+        .x_skew = item
     }
     if let item = ySkew {
-      raw.fields |= MLN_PROJECTION_MODE_Y_SKEW.rawValue; raw.y_skew = item
+      raw.fields |= MLN_PROJECTION_MODE_OPTION_Y_SKEW.rawValue; raw
+        .y_skew = item
     }
     return raw
   }
 }
 
-/// Quaternion stored as x, y, z, w components.
+/// A rotation, as a quaternion.
 ///
 /// See `mln_quaternion` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -1608,8 +2259,7 @@ public struct Quaternion: Equatable, Hashable, Sendable {
   }
 }
 
-/// Screen-space point in logical map pixels, from the top-left of the viewport
-/// with y growing downward.
+/// A point on the screen, in logical pixels from the map's top-left corner.
 ///
 /// See `mln_screen_point` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -1634,7 +2284,7 @@ public struct ScreenPoint: Equatable, Hashable, Sendable {
   }
 }
 
-/// Tile LOD algorithms used by `MapTileOptions`.
+/// How the map picks the level of detail of its tiles.
 ///
 /// See `mln_tile_lod_mode` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -1646,7 +2296,9 @@ public struct TileLodMode: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
+  /// Uses the most detail at the center of the screen.
   public static let `default`: TileLodMode = .init(rawValue: 0)
+  /// Uses the most detail closest to the camera.
   public static let distance: TileLodMode = .init(rawValue: 1)
   public var description: String {
     switch rawValue {
@@ -1657,7 +2309,10 @@ public struct TileLodMode: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Cubic easing curve for animated camera transitions.
+/// A timing curve from (0, 0) to (1, 1), with the control points (`x1`, `y1`)
+/// and (`x2`, `y2`).
+///
+/// `x1` and `x2` are between 0 and 1.
 ///
 /// See `mln_unit_bezier` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -1690,7 +2345,7 @@ public struct UnitBezier: Equatable, Hashable, Sendable {
   }
 }
 
-/// Three-component vector used by free camera options.
+/// A vector in three dimensions.
 ///
 /// See `mln_vec3` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -1719,7 +2374,7 @@ public struct Vec3: Equatable, Hashable, Sendable {
   }
 }
 
-/// Viewport orientation modes used by `MapViewportOptions`.
+/// The vertical direction of the image that the map renders.
 ///
 /// See `mln_viewport_mode` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -1732,6 +2387,7 @@ public struct ViewportMode: RawRepresentable, CustomStringConvertible,
   }
 
   public static let `default`: ViewportMode = .init(rawValue: 0)
+  /// Renders the image upside down.
   public static let flippedY: ViewportMode = .init(rawValue: 1)
   public var description: String {
     switch rawValue {

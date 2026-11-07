@@ -3,11 +3,11 @@
 internal import MaplibreNativeC
 import Foundation
 
-/// Receives a MapLibre Native log record. The callback runs synchronously on
-/// the thread that emits the record, or on a MapLibre background thread for a
-/// severity that `setLogAsyncSeverityMask()` dispatches asynchronously.
+/// Receives a log message.
 ///
-/// A thrown error answers `false` and is reported to standard error.
+/// Runs on the thread that logged the message, or on a background thread for
+/// the severities that `setLogAsyncSeverityMask()` selects. The callback can't
+/// call the library.
 ///
 /// See `mln_log_callback` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/logging_8h.html).
@@ -16,9 +16,9 @@ public typealias LogCallback = @Sendable (
   _ event: LogEvent,
   _ code: Int64,
   _ message: String
-) throws -> Bool
+) -> Void
 
-/// Log event categories emitted by MapLibre Native.
+/// The part of the library that logged a message.
 ///
 /// See `mln_log_event` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/logging_8h.html).
@@ -71,23 +71,33 @@ public struct LogEvent: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Process-global log callback. The callback runs synchronously on the thread
-/// that emits the record, or on a MapLibre background thread for a severity
-/// that `setLogAsyncSeverityMask()` dispatches asynchronously.
+/// A log callback, for `setLogCallback()`.
+///
+/// Runs on the thread that logged the message, or on a background thread for
+/// the severities that `setLogAsyncSeverityMask()` selects. The callback can't
+/// call the library.
 ///
 /// See `mln_log_handler` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/logging_8h.html).
 public struct LogHandler: Sendable {
-  /// Receives each record.
   public var callback: LogCallback
-  public init(callback: @escaping LogCallback) {
+  /// The severities that also go to the platform's log, as they do without a
+  /// callback. 0 sends none. A message of these severities goes to the
+  /// platform's log even when the handler's queue can't accept it.
+  public var platformSeverities: LogSeverityFlag
+  public init(
+    callback: @escaping LogCallback,
+    platformSeverities: LogSeverityFlag = .init(rawValue: 0)
+  ) {
     self.callback = callback
+    self.platformSeverities = platformSeverities
   }
 
   func nativeValue(arena: NativeInputArena) throws -> mln_log_handler {
     var raw = mln_log_handler()
     raw.size = UInt32(MemoryLayout<mln_log_handler>.size)
     raw.callback = invokeLogHandlerCallback
+    raw.platform_severities = platformSeverities.rawValue
     raw.user_data = arena.callback(self)
     raw.release_user_data = releaseGeneratedCallback
     return raw
@@ -100,21 +110,19 @@ private func invokeLogHandlerCallback(
   event: mln_log_event,
   code: Int64,
   message: mln_buffer_view
-) -> Bool {
-  guard let user_data else { return false }
+) {
+  guard let user_data else { return }
   let box = Unmanaged<GeneratedCallbackBox<LogHandler>>.fromOpaque(user_data)
     .takeUnretainedValue()
-  do { return try box.value.callback(
+  do { try box.value.callback(
     LogSeverity(rawValue: severity.rawValue),
     LogEvent(rawValue: event.rawValue),
     code,
     NativeString.copyUTF8(data: message.data, size: message.size)
-  ) } catch {
-    reportToStandardError("mln_log_callback failed: \(error)\n"); return false
-  }
+  ) } catch { reportToStandardError("mln_log_callback failed: \(error)\n") }
 }
 
-/// Log severity values emitted by MapLibre Native.
+/// The severity of a log message.
 ///
 /// See `mln_log_severity` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/logging_8h.html).
@@ -139,7 +147,7 @@ public struct LogSeverity: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Bitmask values for log severities dispatched asynchronously.
+/// A log severity, as a bit in a set.
 ///
 /// See `mln_log_severity_flag` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/logging_8h.html).
@@ -154,6 +162,8 @@ public struct LogSeverityFlag: OptionSet, NativeOpenValue, Equatable, Hashable,
   public static let info: LogSeverityFlag = .init(rawValue: 2)
   public static let warning: LogSeverityFlag = .init(rawValue: 4)
   public static let error: LogSeverityFlag = .init(rawValue: 8)
+  /// The severities logged on a background thread until
+  /// `setLogAsyncSeverityMask()` changes them.
   public static let `default`: LogSeverityFlag = .init(rawValue: 6)
   public static let all: LogSeverityFlag = .init(rawValue: 14)
 }

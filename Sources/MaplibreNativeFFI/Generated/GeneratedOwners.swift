@@ -12,7 +12,7 @@ struct NativeAcquiredFrameHandle: NativeHandle {
   }
 }
 
-/// A rendered frame that a render session lends until its release.
+/// A rendered frame that the caller holds to read or show.
 ///
 /// See `mln_acquired_frame` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
@@ -29,13 +29,13 @@ public final class AcquiredFrameHandle: @unchecked Sendable, NativeReceiver,
   }
 
   /// The native handle, which no later handle in the process reuses.
-  /// It stays valid after the handle closes.
+  /// It stays valid after the handle is released.
   public var id: UInt64 {
     handle.value.raw
   }
 
-  /// Whether the binding has accepted a close, dispose, discard, or release
-  /// of this handle.
+  /// Whether the binding has accepted a release, dispose, or discard of this
+  /// handle.
   public var isClosed: Bool {
     handle.isClosed
   }
@@ -55,37 +55,37 @@ public final class AcquiredFrameHandle: @unchecked Sendable, NativeReceiver,
   }
 }
 
-struct NativeGeoJsonSourceDataHandle: NativeHandle {
+struct NativeFramePacerHandle: NativeHandle {
   let raw: UInt64; func disposeAbandoned()
     -> Bool
   {
-    mln_geo_json_source_data_release(raw); return true
+    mln_frame_pacer_release(raw); return true
   }
 }
 
-/// Prepared GeoJSON data that sources retain independently of its handle.
+/// Demands render sessions' frames at a display's refreshes.
 ///
-/// See `mln_geo_json_source_data` in the
+/// See `mln_frame_pacer` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
-public final class GeoJsonSourceDataHandle: @unchecked Sendable, NativeReceiver,
+public final class FramePacerHandle: @unchecked Sendable, NativeReceiver,
   Identifiable, Hashable, CustomStringConvertible
 {
-  let handle: NativeHandleState<NativeGeoJsonSourceDataHandle>
-  init(adopting raw: mln_geo_json_source_data) throws {
+  let handle: NativeHandleState<NativeFramePacerHandle>
+  init(adopting raw: mln_frame_pacer) throws {
     handle = try NativeHandleState(
-      typeName: "GeoJsonSourceDataHandle",
-      handle: NativeGeoJsonSourceDataHandle(raw: raw)
+      typeName: "FramePacerHandle",
+      handle: NativeFramePacerHandle(raw: raw)
     )
   }
 
   /// The native handle, which no later handle in the process reuses.
-  /// It stays valid after the handle closes.
+  /// It stays valid after the handle is released.
   public var id: UInt64 {
     handle.value.raw
   }
 
-  /// Whether the binding has accepted a close, dispose, discard, or release
-  /// of this handle.
+  /// Whether the binding has accepted a release, dispose, or discard of this
+  /// handle.
   public var isClosed: Bool {
     handle.isClosed
   }
@@ -94,59 +94,8 @@ public final class GeoJsonSourceDataHandle: @unchecked Sendable, NativeReceiver,
     handle.description
   }
 
-  public static func == (
-    lhs: GeoJsonSourceDataHandle,
-    rhs: GeoJsonSourceDataHandle
-  ) -> Bool {
-    lhs.id == rhs.id
-  }
-
-  public func hash(into hasher: inout Hasher) {
-    hasher.combine(id)
-  }
-}
-
-struct NativeGraphicsDeviceHandle: NativeHandle {
-  let raw: UInt64; func disposeAbandoned()
-    -> Bool
-  {
-    mln_graphics_device_release(raw); return true
-  }
-}
-
-/// A GPU device that native code creates for texture render targets.
-///
-/// See `mln_graphics_device` in the
-/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
-public final class GraphicsDeviceHandle: @unchecked Sendable, NativeReceiver,
-  Identifiable, Hashable, CustomStringConvertible
-{
-  let handle: NativeHandleState<NativeGraphicsDeviceHandle>
-  init(adopting raw: mln_graphics_device) throws {
-    handle = try NativeHandleState(
-      typeName: "GraphicsDeviceHandle",
-      handle: NativeGraphicsDeviceHandle(raw: raw)
-    )
-  }
-
-  /// The native handle, which no later handle in the process reuses.
-  /// It stays valid after the handle closes.
-  public var id: UInt64 {
-    handle.value.raw
-  }
-
-  /// Whether the binding has accepted a close, dispose, discard, or release
-  /// of this handle.
-  public var isClosed: Bool {
-    handle.isClosed
-  }
-
-  public var description: String {
-    handle.description
-  }
-
-  public static func == (lhs: GraphicsDeviceHandle,
-                         rhs: GraphicsDeviceHandle) -> Bool
+  public static func == (lhs: FramePacerHandle,
+                         rhs: FramePacerHandle) -> Bool
   {
     lhs.id == rhs.id
   }
@@ -165,7 +114,7 @@ struct NativeMapHandle: NativeHandle {
   }
 }
 
-/// A map, which holds map state independent of any render target.
+/// A map, with its style and camera.
 ///
 /// See `mln_map` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
@@ -173,23 +122,45 @@ public final class MapHandle: @unchecked Sendable, NativeReceiver, Identifiable,
   Hashable, CustomStringConvertible
 {
   let handle: NativeHandleState<NativeMapHandle>
-  init(adopting raw: mln_map, parent: RuntimeHandle) throws {
+  private let readiness: Task<Void, Error>?
+  init(
+    adopting raw: mln_map,
+    parent: RuntimeHandle,
+    ready: Task<Void, Error>
+  ) throws {
     handle = try NativeHandleState(
       typeName: "MapHandle",
       handle: NativeMapHandle(raw: raw),
       parent: parent
     )
+    readiness = ready
+  }
+
+  init(borrowing raw: mln_map) throws {
+    handle = try NativeHandleState(
+      typeName: "MapHandle",
+      handle: NativeMapHandle(raw: raw),
+      borrowed: true
+    )
+    readiness = nil
+  }
+
+  /// Returns once the map is ready, and throws a ``MaplibreError`` when it
+  /// fails to become ready. Asynchronous calls on the map before then wait for
+  /// it.
+  public var ready: Void {
+    get async throws { try await readiness?.value }
   }
 
   /// The native handle, which no later handle in the process reuses
   /// and runtime events report as their source. It stays valid after
-  /// the handle closes.
+  /// the handle is released.
   public var id: UInt64 {
     handle.value.raw
   }
 
-  /// Whether the binding has accepted a close, dispose, discard, or release
-  /// of this handle.
+  /// Whether the binding has accepted a release, dispose, or discard of this
+  /// handle.
   public var isClosed: Bool {
     handle.isClosed
   }
@@ -217,7 +188,7 @@ struct NativeMapProjectionHandle: NativeHandle {
   }
 }
 
-/// A standalone projection of one map view.
+/// A camera view for converting between screen points and coordinates.
 ///
 /// See `mln_map_projection` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
@@ -233,13 +204,13 @@ public final class MapProjectionHandle: @unchecked Sendable, NativeReceiver,
   }
 
   /// The native handle, which no later handle in the process reuses.
-  /// It stays valid after the handle closes.
+  /// It stays valid after the handle is released.
   public var id: UInt64 {
     handle.value.raw
   }
 
-  /// Whether the binding has accepted a close, dispose, discard, or release
-  /// of this handle.
+  /// Whether the binding has accepted a release, dispose, or discard of this
+  /// handle.
   public var isClosed: Bool {
     handle.isClosed
   }
@@ -259,17 +230,66 @@ public final class MapProjectionHandle: @unchecked Sendable, NativeReceiver,
   }
 }
 
+struct NativeOffscreenDeviceHandle: NativeHandle {
+  let raw: UInt64; func disposeAbandoned()
+    -> Bool
+  {
+    mln_offscreen_device_release(raw); return true
+  }
+}
+
+/// A GPU device that the library creates to render maps offscreen.
+///
+/// See `mln_offscreen_device` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
+public final class OffscreenDeviceHandle: @unchecked Sendable, NativeReceiver,
+  Identifiable, Hashable, CustomStringConvertible
+{
+  let handle: NativeHandleState<NativeOffscreenDeviceHandle>
+  init(adopting raw: mln_offscreen_device) throws {
+    handle = try NativeHandleState(
+      typeName: "OffscreenDeviceHandle",
+      handle: NativeOffscreenDeviceHandle(raw: raw)
+    )
+  }
+
+  /// The native handle, which no later handle in the process reuses.
+  /// It stays valid after the handle is released.
+  public var id: UInt64 {
+    handle.value.raw
+  }
+
+  /// Whether the binding has accepted a release, dispose, or discard of this
+  /// handle.
+  public var isClosed: Bool {
+    handle.isClosed
+  }
+
+  public var description: String {
+    handle.description
+  }
+
+  public static func == (lhs: OffscreenDeviceHandle,
+                         rhs: OffscreenDeviceHandle) -> Bool
+  {
+    lhs.id == rhs.id
+  }
+
+  public func hash(into hasher: inout Hasher) {
+    hasher.combine(id)
+  }
+}
+
 struct NativeRenderSessionHandle: NativeHandle {
   let raw: UInt64; func disposeAbandoned() -> Bool {
     mln_render_session_dispose(
       raw,
-      nil,
       nil
     ) == MLN_STATUS_OK
   }
 }
 
-/// A render session, which renders one map to one render target.
+/// A render session draws a map into a surface or a texture.
 ///
 /// See `mln_render_session` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
@@ -277,22 +297,35 @@ public final class RenderSessionHandle: @unchecked Sendable, NativeReceiver,
   Identifiable, Hashable, CustomStringConvertible
 {
   let handle: NativeHandleState<NativeRenderSessionHandle>
-  init(adopting raw: mln_render_session, parent: MapHandle) throws {
+  private let readiness: Task<Void, Error>?
+  init(
+    adopting raw: mln_render_session,
+    parent: MapHandle,
+    ready: Task<Void, Error>
+  ) throws {
     handle = try NativeHandleState(
       typeName: "RenderSessionHandle",
       handle: NativeRenderSessionHandle(raw: raw),
       parent: parent
     )
+    readiness = ready
+  }
+
+  /// Returns once the session is ready, and throws a ``MaplibreError`` when it
+  /// fails to become ready. Asynchronous calls on the session before then wait
+  /// for it.
+  public var ready: Void {
+    get async throws { try await readiness?.value }
   }
 
   /// The native handle, which no later handle in the process reuses.
-  /// It stays valid after the handle closes.
+  /// It stays valid after the handle is released.
   public var id: UInt64 {
     handle.value.raw
   }
 
-  /// Whether the binding has accepted a close, dispose, discard, or release
-  /// of this handle.
+  /// Whether the binding has accepted a release, dispose, or discard of this
+  /// handle.
   public var isClosed: Bool {
     handle.isClosed
   }
@@ -320,7 +353,7 @@ struct NativeResourceRequestHandle: NativeHandle {
   }
 }
 
-/// A resource request that a resource provider handles.
+/// A resource load that a resource provider answers.
 ///
 /// See `mln_resource_request` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
@@ -336,13 +369,13 @@ public final class ResourceRequestHandle: @unchecked Sendable, NativeReceiver,
   }
 
   /// The native handle, which no later handle in the process reuses.
-  /// It stays valid after the handle closes.
+  /// It stays valid after the handle is released.
   public var id: UInt64 {
     handle.value.raw
   }
 
-  /// Whether the binding has accepted a close, dispose, discard, or release
-  /// of this handle.
+  /// Whether the binding has accepted a release, dispose, or discard of this
+  /// handle.
   public var isClosed: Bool {
     handle.isClosed
   }
@@ -370,7 +403,7 @@ struct NativeResourceTransformRequestHandle: NativeHandle {
   }
 }
 
-/// A resource URL transform that waits for its host's answer.
+/// A URL rewrite that a resource transform answers with the URL to load.
 ///
 /// See `mln_resource_transform_request` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
@@ -386,13 +419,13 @@ public final class ResourceTransformRequestHandle: @unchecked Sendable,
   }
 
   /// The native handle, which no later handle in the process reuses.
-  /// It stays valid after the handle closes.
+  /// It stays valid after the handle is released.
   public var id: UInt64 {
     handle.value.raw
   }
 
-  /// Whether the binding has accepted a close, dispose, discard, or release
-  /// of this handle.
+  /// Whether the binding has accepted a release, dispose, or discard of this
+  /// handle.
   public var isClosed: Bool {
     handle.isClosed
   }
@@ -422,7 +455,7 @@ struct NativeRuntimeHandle: NativeHandle {
   }
 }
 
-/// A runtime: the native scheduler thread and event store for its maps.
+/// A runtime owns maps and the network and cache settings that they share.
 ///
 /// See `mln_runtime` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
@@ -439,13 +472,13 @@ public final class RuntimeHandle: @unchecked Sendable, NativeReceiver,
 
   /// The native handle, which no later handle in the process reuses
   /// and runtime events report as their source. It stays valid after
-  /// the handle closes.
+  /// the handle is released.
   public var id: UInt64 {
     handle.value.raw
   }
 
-  /// Whether the binding has accepted a close, dispose, discard, or release
-  /// of this handle.
+  /// Whether the binding has accepted a release, dispose, or discard of this
+  /// handle.
   public var isClosed: Bool {
     handle.isClosed
   }
@@ -473,7 +506,7 @@ struct NativeStyleExpressionHandle: NativeHandle {
   }
 }
 
-/// A parsed style expression, immutable and independent of any map.
+/// A parsed style expression.
 ///
 /// See `mln_style_expression` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
@@ -489,13 +522,13 @@ public final class StyleExpressionHandle: @unchecked Sendable, NativeReceiver,
   }
 
   /// The native handle, which no later handle in the process reuses.
-  /// It stays valid after the handle closes.
+  /// It stays valid after the handle is released.
   public var id: UInt64 {
     handle.value.raw
   }
 
-  /// Whether the binding has accepted a close, dispose, discard, or release
-  /// of this handle.
+  /// Whether the binding has accepted a release, dispose, or discard of this
+  /// handle.
   public var isClosed: Bool {
     handle.isClosed
   }
@@ -506,6 +539,56 @@ public final class StyleExpressionHandle: @unchecked Sendable, NativeReceiver,
 
   public static func == (lhs: StyleExpressionHandle,
                          rhs: StyleExpressionHandle) -> Bool
+  {
+    lhs.id == rhs.id
+  }
+
+  public func hash(into hasher: inout Hasher) {
+    hasher.combine(id)
+  }
+}
+
+struct NativeVulkanDeviceHandle: NativeHandle {
+  let raw: UInt64; func disposeAbandoned()
+    -> Bool
+  {
+    mln_vulkan_device_release(raw); return true
+  }
+}
+
+/// A Vulkan instance, device, and queue that the library creates and owns.
+///
+/// See `mln_vulkan_device` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
+public final class VulkanDeviceHandle: @unchecked Sendable, NativeReceiver,
+  Identifiable, Hashable, CustomStringConvertible
+{
+  let handle: NativeHandleState<NativeVulkanDeviceHandle>
+  init(adopting raw: mln_vulkan_device) throws {
+    handle = try NativeHandleState(
+      typeName: "VulkanDeviceHandle",
+      handle: NativeVulkanDeviceHandle(raw: raw)
+    )
+  }
+
+  /// The native handle, which no later handle in the process reuses.
+  /// It stays valid after the handle is released.
+  public var id: UInt64 {
+    handle.value.raw
+  }
+
+  /// Whether the binding has accepted a release, dispose, or discard of this
+  /// handle.
+  public var isClosed: Bool {
+    handle.isClosed
+  }
+
+  public var description: String {
+    handle.description
+  }
+
+  public static func == (lhs: VulkanDeviceHandle,
+                         rhs: VulkanDeviceHandle) -> Bool
   {
     lhs.id == rhs.id
   }

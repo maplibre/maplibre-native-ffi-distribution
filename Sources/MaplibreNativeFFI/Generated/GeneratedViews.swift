@@ -3,15 +3,11 @@
 internal import MaplibreNativeC
 import Foundation
 
-public final class MetalTextureFrameView {
-  private let snapshot: MetalTextureFrame
+public final class AndroidHardwareBufferFrameView {
+  private let snapshot: AndroidHardwareBufferFrame
   private let scope: NativeViewScope
-  init(_ value: MetalTextureFrame, scope: NativeViewScope) {
+  init(_ value: AndroidHardwareBufferFrame, scope: NativeViewScope) {
     snapshot = value; self.scope = scope
-  }
-
-  public var generation: UInt64 {
-    snapshot.generation
   }
 
   public var width: UInt32 {
@@ -26,8 +22,128 @@ public final class MetalTextureFrameView {
     snapshot.scaleFactor
   }
 
-  public var frameId: UInt64 {
-    snapshot.frameId
+  public var slot: UInt32 {
+    snapshot.slot
+  }
+
+  public var buffer: NativePointer {
+    get throws { try scope.check(); return snapshot.buffer }
+  }
+}
+
+public final class DmaBufFrameView {
+  private let snapshot: DmaBufFrame
+  private let scope: NativeViewScope
+  init(_ value: DmaBufFrame, scope: NativeViewScope) {
+    snapshot = value; self.scope = scope
+  }
+
+  public var width: UInt32 {
+    snapshot.width
+  }
+
+  public var height: UInt32 {
+    snapshot.height
+  }
+
+  public var scaleFactor: Double {
+    snapshot.scaleFactor
+  }
+
+  public var slot: UInt32 {
+    snapshot.slot
+  }
+
+  public var fourcc: UInt32 {
+    snapshot.fourcc
+  }
+
+  public var modifier: UInt64 {
+    snapshot.modifier
+  }
+
+  public var planes: [DmaBufPlane] {
+    get throws { try scope.check(); return snapshot.planes }
+  }
+}
+
+public final class DxgiSharedTextureFrameView {
+  private let snapshot: DxgiSharedTextureFrame
+  private let scope: NativeViewScope
+  init(_ value: DxgiSharedTextureFrame, scope: NativeViewScope) {
+    snapshot = value; self.scope = scope
+  }
+
+  public var width: UInt32 {
+    snapshot.width
+  }
+
+  public var height: UInt32 {
+    snapshot.height
+  }
+
+  public var scaleFactor: Double {
+    snapshot.scaleFactor
+  }
+
+  public var slot: UInt32 {
+    snapshot.slot
+  }
+
+  public var format: UInt32 {
+    snapshot.format
+  }
+
+  public var handle: NativePointer {
+    get throws { try scope.check(); return snapshot.handle }
+  }
+}
+
+public final class IoSurfaceFrameView {
+  private let snapshot: IoSurfaceFrame
+  private let scope: NativeViewScope
+  init(_ value: IoSurfaceFrame, scope: NativeViewScope) {
+    snapshot = value; self.scope = scope
+  }
+
+  public var width: UInt32 {
+    snapshot.width
+  }
+
+  public var height: UInt32 {
+    snapshot.height
+  }
+
+  public var scaleFactor: Double {
+    snapshot.scaleFactor
+  }
+
+  public var slot: UInt32 {
+    snapshot.slot
+  }
+
+  public var surface: NativePointer {
+    get throws { try scope.check(); return snapshot.surface }
+  }
+}
+
+public final class MetalTextureFrameView {
+  private let snapshot: MetalTextureFrame
+  private let scope: NativeViewScope
+  init(_ value: MetalTextureFrame, scope: NativeViewScope) {
+    snapshot = value; self.scope = scope
+  }
+
+  public var width: UInt32 {
+    snapshot.width
+  }
+
+  public var height: UInt32 {
+    snapshot.height
+  }
+
+  public var scaleFactor: Double {
+    snapshot.scaleFactor
   }
 
   public var slot: UInt32 {
@@ -54,10 +170,6 @@ public final class OpenGlTextureFrameView {
     snapshot = value; self.scope = scope
   }
 
-  public var generation: UInt64 {
-    snapshot.generation
-  }
-
   public var width: UInt32 {
     snapshot.width
   }
@@ -70,10 +182,6 @@ public final class OpenGlTextureFrameView {
     snapshot.scaleFactor
   }
 
-  public var frameId: UInt64 {
-    snapshot.frameId
-  }
-
   public var slot: UInt32 {
     snapshot.slot
   }
@@ -84,18 +192,6 @@ public final class OpenGlTextureFrameView {
 
   public var target: UInt32 {
     snapshot.target
-  }
-
-  public var internalFormat: UInt32 {
-    snapshot.internalFormat
-  }
-
-  public var format: UInt32 {
-    snapshot.format
-  }
-
-  public var type: UInt32 {
-    snapshot.type
   }
 }
 
@@ -113,6 +209,10 @@ public final class GpuSyncView {
   public var handle: UInt64 {
     get throws { try scope.check(); return snapshot.handle }
   }
+
+  public var value: UInt64 {
+    snapshot.value
+  }
 }
 
 public final class VulkanTextureFrameView {
@@ -120,10 +220,6 @@ public final class VulkanTextureFrameView {
   private let scope: NativeViewScope
   init(_ value: VulkanTextureFrame, scope: NativeViewScope) {
     snapshot = value; self.scope = scope
-  }
-
-  public var generation: UInt64 {
-    snapshot.generation
   }
 
   public var width: UInt32 {
@@ -136,10 +232,6 @@ public final class VulkanTextureFrameView {
 
   public var scaleFactor: Double {
     snapshot.scaleFactor
-  }
-
-  public var frameId: UInt64 {
-    snapshot.frameId
   }
 
   public var slot: UInt32 {

@@ -5,18 +5,21 @@ import Foundation
 
 public extension MapHandle {
   #if os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
-    /// Starts attachment of a Metal surface target.
+    /// Creates a session that renders the map to a Metal layer.
     ///
     /// See `mln_map_attach_metal_surface` in the
     /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/surface_8h.html).
+    ///
+    /// Errors:
+    ///
+    /// - `Status.unsupported` when `supportedRenderBackendMask()` lacks
+    ///   `RenderBackendFlag.metal`.
     func attachMetalSurface(
       descriptor bindingArg0: MetalSurfaceDescriptor,
       options bindingArg1: RenderSessionAttachOptions
-    ) throws -> NewRenderSession {
+    ) throws -> RenderSessionHandle {
       var value0: mln_render_session = 0
-      return try nativeAttach(as: NewRenderSession
-        .init)
-      { raw, arena, completion, diagnostic in
+      return try nativeAttach { raw, arena, completion, diagnostic in
         try mln_map_attach_metal_surface(
           raw,
           arena.store(bindingArg0.nativeValue()),
@@ -25,22 +28,29 @@ public extension MapHandle {
           completion,
           diagnostic
         )
-      } adopt: { try RenderSessionHandle(adopting: value0, parent: self) }
+      } adopt: { ready in try RenderSessionHandle(
+        adopting: value0,
+        parent: self,
+        ready: ready
+      ) }
     }
   #endif
 
-  /// Starts attachment of an OpenGL surface target.
+  /// Creates a session that renders the map to an OpenGL surface.
   ///
   /// See `mln_map_attach_open_gl_surface` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/surface_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.unsupported` when `openGlSupportedContextProviderMask()` lacks
+  ///   the context's platform.
   func attachOpenGlSurface(
     descriptor bindingArg0: OpenGlSurfaceDescriptor,
     options bindingArg1: RenderSessionAttachOptions
-  ) throws -> NewRenderSession {
+  ) throws -> RenderSessionHandle {
     var value0: mln_render_session = 0
-    return try nativeAttach(as: NewRenderSession
-      .init)
-    { raw, arena, completion, diagnostic in
+    return try nativeAttach { raw, arena, completion, diagnostic in
       try mln_map_attach_open_gl_surface(
         raw,
         arena.store(bindingArg0.nativeValue(arena: arena)),
@@ -49,22 +59,29 @@ public extension MapHandle {
         completion,
         diagnostic
       )
-    } adopt: { try RenderSessionHandle(adopting: value0, parent: self) }
+    } adopt: { ready in try RenderSessionHandle(
+      adopting: value0,
+      parent: self,
+      ready: ready
+    ) }
   }
 
-  #if os(Linux) || os(macOS)
-    /// Starts attachment of a Vulkan surface target.
+  #if os(Android) || os(Linux) || os(macOS) || os(Windows)
+    /// Creates a session that renders the map to a Vulkan surface.
     ///
     /// See `mln_map_attach_vulkan_surface` in the
     /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/surface_8h.html).
+    ///
+    /// Errors:
+    ///
+    /// - `Status.unsupported` when `supportedRenderBackendMask()` lacks
+    ///   `RenderBackendFlag.vulkan`.
     func attachVulkanSurface(
       descriptor bindingArg0: VulkanSurfaceDescriptor,
       options bindingArg1: RenderSessionAttachOptions
-    ) throws -> NewRenderSession {
+    ) throws -> RenderSessionHandle {
       var value0: mln_render_session = 0
-      return try nativeAttach(as: NewRenderSession
-        .init)
-      { raw, arena, completion, diagnostic in
+      return try nativeAttach { raw, arena, completion, diagnostic in
         try mln_map_attach_vulkan_surface(
           raw,
           arena.store(bindingArg0.nativeValue()),
@@ -73,7 +90,11 @@ public extension MapHandle {
           completion,
           diagnostic
         )
-      } adopt: { try RenderSessionHandle(adopting: value0, parent: self) }
+      } adopt: { ready in try RenderSessionHandle(
+        adopting: value0,
+        parent: self,
+        ready: ready
+      ) }
     }
   #endif
 }

@@ -4,15 +4,18 @@ internal import MaplibreNativeC
 import Foundation
 
 public extension ResourceTransformRequestHandle {
-  /// Answers a resource transform request with a replacement URL and consumes
-  /// its handle.
+  /// Answers a resource transform request with the URL to load instead.
+  ///
+  /// `url` must not be empty. A failed answer fails the request with
+  /// `ResourceErrorReason.other`, as `ResourceTransformRequestHandle.release()`
+  /// does.
   ///
   /// See `mln_resource_transform_request_complete` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
   func complete(url: String) throws {
     let arena = NativeInputArena()
     defer { withExtendedLifetime(arena) {} }
-    try handle.closeOnce(idempotent: false) { live in
+    try handle.answer { live in
       let raw = live.raw
       try checkStatus { diagnostic in mln_resource_transform_request_complete(
         raw,
@@ -24,11 +27,38 @@ public extension ResourceTransformRequestHandle {
 }
 
 public extension ResourceTransformRequestHandle {
-  /// Releases a resource transform request without answering it.
+  /// Fails a resource transform request without sending it.
+  ///
+  /// The library retries a request that failed for a reason it retries, such as
+  /// `ResourceErrorReason.connection`, and the retry calls the transform again.
+  /// When this call fails, the request fails with `ResourceErrorReason.other`,
+  /// as `ResourceTransformRequestHandle.release()` does.
+  ///
+  /// See `mln_resource_transform_request_fail` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
+  func fail(error: ResourceTransformError) throws {
+    let arena = NativeInputArena()
+    defer { withExtendedLifetime(arena) {} }
+    try handle.answer { live in
+      let raw = live.raw
+      try checkStatus { diagnostic in try mln_resource_transform_request_fail(
+        raw,
+        arena.store(error.nativeValue(arena: arena)),
+        diagnostic
+      ) }
+    }
+  }
+}
+
+public extension ResourceTransformRequestHandle {
+  /// Releases a resource transform request.
+  ///
+  /// Releasing a request without an answer fails it with
+  /// `ResourceErrorReason.other`.
   ///
   /// See `mln_resource_transform_request_release` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
-  func close() {
+  func release() {
     nativeClose { raw in mln_resource_transform_request_release(raw) }
   }
 }

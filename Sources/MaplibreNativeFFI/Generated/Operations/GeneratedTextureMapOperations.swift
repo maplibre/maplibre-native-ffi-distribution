@@ -5,18 +5,23 @@ import Foundation
 
 public extension MapHandle {
   #if os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
-    /// Starts attachment of a ring of caller-owned Metal textures.
+    /// Creates a session that renders the map into a ring of your Metal
+    /// textures.
     ///
     /// See `mln_map_attach_metal_borrowed_texture` in the
     /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
+    ///
+    /// Errors:
+    ///
+    /// - `Status.unsupported` when `supportedRenderBackendMask()` lacks
+    ///   `RenderBackendFlag.metal`, or when the target supports none of the
+    ///   `producer_sync_kinds` in `options`.
     func attachMetalBorrowedTexture(
       descriptor bindingArg0: MetalBorrowedTextureDescriptor,
       options bindingArg1: RenderSessionAttachOptions
-    ) throws -> NewRenderSession {
+    ) throws -> RenderSessionHandle {
       var value0: mln_render_session = 0
-      return try nativeAttach(as: NewRenderSession
-        .init)
-      { raw, arena, completion, diagnostic in
+      return try nativeAttach { raw, arena, completion, diagnostic in
         try mln_map_attach_metal_borrowed_texture(
           raw,
           arena.store(bindingArg0.nativeValue(arena: arena)),
@@ -25,47 +30,31 @@ public extension MapHandle {
           completion,
           diagnostic
         )
-      } adopt: { try RenderSessionHandle(adopting: value0, parent: self) }
+      } adopt: { ready in try RenderSessionHandle(
+        adopting: value0,
+        parent: self,
+        ready: ready
+      ) }
     }
   #endif
 
-  #if os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
-    /// Starts attachment of a session-owned Metal texture ring.
-    ///
-    /// See `mln_map_attach_metal_owned_texture` in the
-    /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
-    func attachMetalOwnedTexture(
-      descriptor bindingArg0: MetalOwnedTextureDescriptor,
-      options bindingArg1: RenderSessionAttachOptions
-    ) throws -> NewRenderSession {
-      var value0: mln_render_session = 0
-      return try nativeAttach(as: NewRenderSession
-        .init)
-      { raw, arena, completion, diagnostic in
-        try mln_map_attach_metal_owned_texture(
-          raw,
-          arena.store(bindingArg0.nativeValue()),
-          arena.store(bindingArg1.nativeValue(arena: arena)),
-          &value0,
-          completion,
-          diagnostic
-        )
-      } adopt: { try RenderSessionHandle(adopting: value0, parent: self) }
-    }
-  #endif
-
-  /// Starts attachment of a ring of caller-owned OpenGL textures.
+  /// Creates a session that renders the map into a ring of your OpenGL
+  /// textures.
   ///
   /// See `mln_map_attach_open_gl_borrowed_texture` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.unsupported` when `openGlSupportedContextProviderMask()` lacks
+  ///   the context's platform, or when the target supports none of the
+  ///   `producer_sync_kinds` in `options`.
   func attachOpenGlBorrowedTexture(
     descriptor bindingArg0: OpenGlBorrowedTextureDescriptor,
     options bindingArg1: RenderSessionAttachOptions
-  ) throws -> NewRenderSession {
+  ) throws -> RenderSessionHandle {
     var value0: mln_render_session = 0
-    return try nativeAttach(as: NewRenderSession
-      .init)
-    { raw, arena, completion, diagnostic in
+    return try nativeAttach { raw, arena, completion, diagnostic in
       try mln_map_attach_open_gl_borrowed_texture(
         raw,
         arena.store(bindingArg0.nativeValue(arena: arena)),
@@ -74,45 +63,31 @@ public extension MapHandle {
         completion,
         diagnostic
       )
-    } adopt: { try RenderSessionHandle(adopting: value0, parent: self) }
+    } adopt: { ready in try RenderSessionHandle(
+      adopting: value0,
+      parent: self,
+      ready: ready
+    ) }
   }
 
-  /// Starts attachment of a session-owned OpenGL texture ring.
-  ///
-  /// See `mln_map_attach_open_gl_owned_texture` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
-  func attachOpenGlOwnedTexture(
-    descriptor bindingArg0: OpenGlOwnedTextureDescriptor,
-    options bindingArg1: RenderSessionAttachOptions
-  ) throws -> NewRenderSession {
-    var value0: mln_render_session = 0
-    return try nativeAttach(as: NewRenderSession
-      .init)
-    { raw, arena, completion, diagnostic in
-      try mln_map_attach_open_gl_owned_texture(
-        raw,
-        arena.store(bindingArg0.nativeValue(arena: arena)),
-        arena.store(bindingArg1.nativeValue(arena: arena)),
-        &value0,
-        completion,
-        diagnostic
-      )
-    } adopt: { try RenderSessionHandle(adopting: value0, parent: self) }
-  }
-
-  #if os(Linux) || os(macOS)
-    /// Starts attachment of a ring of caller-owned Vulkan images.
+  #if os(Android) || os(Linux) || os(macOS) || os(Windows)
+    /// Creates a session that renders the map into a ring of your Vulkan
+    /// images.
     ///
     /// See `mln_map_attach_vulkan_borrowed_texture` in the
     /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
+    ///
+    /// Errors:
+    ///
+    /// - `Status.unsupported` when `supportedRenderBackendMask()` lacks
+    ///   `RenderBackendFlag.vulkan`, or when the target supports none of the
+    ///   `producer_sync_kinds` in `options`.
     func attachVulkanBorrowedTexture(
       descriptor bindingArg0: VulkanBorrowedTextureDescriptor,
       options bindingArg1: RenderSessionAttachOptions
-    ) throws -> NewRenderSession {
+    ) throws -> RenderSessionHandle {
       var value0: mln_render_session = 0
-      return try nativeAttach(as: NewRenderSession
-        .init)
-      { raw, arena, completion, diagnostic in
+      return try nativeAttach { raw, arena, completion, diagnostic in
         try mln_map_attach_vulkan_borrowed_texture(
           raw,
           arena.store(bindingArg0.nativeValue(arena: arena)),
@@ -121,32 +96,11 @@ public extension MapHandle {
           completion,
           diagnostic
         )
-      } adopt: { try RenderSessionHandle(adopting: value0, parent: self) }
-    }
-  #endif
-
-  #if os(Linux) || os(macOS)
-    /// Starts attachment of a session-owned Vulkan texture ring.
-    ///
-    /// See `mln_map_attach_vulkan_owned_texture` in the
-    /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/texture_8h.html).
-    func attachVulkanOwnedTexture(
-      descriptor bindingArg0: VulkanOwnedTextureDescriptor,
-      options bindingArg1: RenderSessionAttachOptions
-    ) throws -> NewRenderSession {
-      var value0: mln_render_session = 0
-      return try nativeAttach(as: NewRenderSession
-        .init)
-      { raw, arena, completion, diagnostic in
-        try mln_map_attach_vulkan_owned_texture(
-          raw,
-          arena.store(bindingArg0.nativeValue()),
-          arena.store(bindingArg1.nativeValue(arena: arena)),
-          &value0,
-          completion,
-          diagnostic
-        )
-      } adopt: { try RenderSessionHandle(adopting: value0, parent: self) }
+      } adopt: { ready in try RenderSessionHandle(
+        adopting: value0,
+        parent: self,
+        ready: ready
+      ) }
     }
   #endif
 }

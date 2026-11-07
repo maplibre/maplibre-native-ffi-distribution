@@ -3,30 +3,20 @@
 internal import MaplibreNativeC
 import Foundation
 
-/// EGL context fields shared by OpenGL render targets.
+/// The EGL objects that a render session makes its OpenGL context from.
 ///
 /// See `mln_egl_context_descriptor` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
 public struct EglContextDescriptor: Equatable, Hashable, Sendable {
-  /// Borrowed EGLDisplay. Required and kept initialized through teardown.
-  /// eglGetDisplay(EGL_DEFAULT_DISPLAY) returns the same display for the whole
-  /// process, so a shared display must stay initialized until every session
-  /// using it has detached or been destroyed. The host must not call
-  /// eglTerminate per session.
+  /// An `EGLDisplay`.
   public var display: NativePointer
-  /// Borrowed EGLConfig used to create the session context. Required. OpenGL
-  /// texture targets require EGL_SURFACE_TYPE to include EGL_PBUFFER_BIT.
+  /// An `EGLConfig`.
   public var config: NativePointer
-  /// Borrowed EGLContext whose share group the session context joins. Required
-  /// under shared ownership, where the session also takes its client API from
-  /// this context. A dedicated session joins no share group, so it must be null
-  /// there and names client_api instead.
+  /// Your `EGLContext`, for a shared context.
   public var shareContext: NativePointer
-  /// Client API the session creates its context for. Required under dedicated
-  /// ownership. A shared session queries share_context for it, so this is
-  /// ignored there.
+  /// The API of a dedicated context. A shared context uses the API of yours.
   public var clientApi: OpenGlClientApi
-  /// Optional eglGetProcAddress-compatible function for the host loader.
+  /// Your `eglGetProcAddress`, or null to use the system's.
   public var getProcAddress: NativePointer
   public init(
     display: NativePointer,
@@ -70,22 +60,29 @@ public struct EglContextDescriptor: Equatable, Hashable, Sendable {
   }
 }
 
-/// Backend synchronization copied by frame access and release calls.
+/// A point in GPU work that the other side waits for before using a texture.
 ///
 /// See `mln_gpu_sync` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
 public struct GpuSync: Equatable, Hashable, Sendable {
   public var kind: GpuSyncKind
-  /// Bit pattern of the GLsync pointer.
+  /// The object to wait on, for the kinds that name one.
   public var handle: UInt64
-  public init(kind: GpuSyncKind = .init(rawValue: 0), handle: UInt64 = 0) {
+  public var value: UInt64
+  public init(
+    kind: GpuSyncKind = .init(rawValue: 0),
+    handle: UInt64 = 0,
+    value: UInt64 = 0
+  ) {
     self.kind = kind
     self.handle = handle
+    self.value = value
   }
 
   init(raw: mln_gpu_sync) {
     kind = GpuSyncKind(rawValue: raw.kind.rawValue)
     handle = raw.handle
+    value = raw.value
   }
 
   func nativeValue() -> mln_gpu_sync {
@@ -93,11 +90,18 @@ public struct GpuSync: Equatable, Hashable, Sendable {
     raw.size = UInt32(MemoryLayout<mln_gpu_sync>.size)
     raw.kind = mln_gpu_sync_kind(rawValue: kind.rawValue)
     raw.handle = handle
+    raw.value = value
     return raw
   }
 }
 
-/// Synchronization payload kind for acquired texture frames.
+/// How one side waits for the other's GPU work on a shared texture.
+///
+/// A sync file descriptor or an OpenGL fence signals once, so when
+/// `AcquiredFrameHandle.release()` succeeds, the session takes the one you
+/// pass. A Vulkan timeline semaphore, Metal shared event, or D3D12 fence counts
+/// up with each frame, so the one you pass stays yours. Keep it valid until a
+/// detach or release of the session completes.
 ///
 /// See `mln_gpu_sync_kind` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
@@ -109,28 +113,64 @@ public struct GpuSyncKind: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
-  /// The host needs no synchronization object. The work completed, or on WebGPU
-  /// was submitted to the device's queue, before the frame became acquirable or
-  /// before the release call.
+  /// The work has already finished, so there is nothing to wait for.
   public static let cpuComplete: GpuSyncKind = .init(rawValue: 0)
-  /// GLsync in the shared EGL or WGL context's share group, used only by a
-  /// caller-graphics-thread driver. handle is nonzero.
+  /// `handle` is a `GLsync` in the session's share group.
   public static let openGlFence: GpuSyncKind = .init(rawValue: 1)
+  /// The work was submitted to the queue that both sides share, so work
+  /// submitted to that queue later runs after it.
+  public static let queueOrder: GpuSyncKind = .init(rawValue: 2)
+  /// `handle` is a `VkSemaphore`. Wait until it reaches `value`.
+  public static let vulkanTimelineSemaphore: GpuSyncKind = .init(rawValue: 3)
+  /// `handle` is a sync file descriptor.
+  public static let syncFd: GpuSyncKind = .init(rawValue: 4)
+  /// `handle` is an `MTLSharedEvent`. Wait until it reaches `value`.
+  public static let metalSharedEvent: GpuSyncKind = .init(rawValue: 5)
+  /// `handle` is a shared Windows handle to an `ID3D12Fence`. Wait until it
+  /// reaches `value`.
+  public static let d3d12Fence: GpuSyncKind = .init(rawValue: 6)
   public var description: String {
     switch rawValue {
     case 0: return "cpuComplete"
     case 1: return "openGlFence"
+    case 2: return "queueOrder"
+    case 3: return "vulkanTimelineSemaphore"
+    case 4: return "syncFd"
+    case 5: return "metalSharedEvent"
+    case 6: return "d3d12Fence"
     default: return "GpuSyncKind(\(rawValue))"
     }
   }
 }
 
-/// Metal backend context fields shared by Metal render targets.
+/// A GPU sync kind, as a bit in a set.
+///
+/// See `mln_gpu_sync_kind_flag` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
+public struct GpuSyncKindFlag: OptionSet, NativeOpenValue, Equatable, Hashable,
+  Sendable
+{
+  public let rawValue: UInt32
+  public init(rawValue: UInt32) {
+    self.rawValue = rawValue
+  }
+
+  public static let cpuComplete: GpuSyncKindFlag = .init(rawValue: 1)
+  public static let openGlFence: GpuSyncKindFlag = .init(rawValue: 2)
+  public static let queueOrder: GpuSyncKindFlag = .init(rawValue: 4)
+  public static let vulkanTimelineSemaphore: GpuSyncKindFlag =
+    .init(rawValue: 8)
+  public static let syncFd: GpuSyncKindFlag = .init(rawValue: 16)
+  public static let metalSharedEvent: GpuSyncKindFlag = .init(rawValue: 32)
+  public static let d3d12Fence: GpuSyncKindFlag = .init(rawValue: 64)
+}
+
+/// The Metal device that a render session uses.
 ///
 /// See `mln_metal_context_descriptor` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
 public struct MetalContextDescriptor: Equatable, Hashable, Sendable {
-  /// `id<MTLDevice>` / `MTL::Device*`. Retained when the target requires it.
+  /// An `MTLDevice`.
   public var device: NativePointer
   public init(device: NativePointer = .null) {
     self.device = device
@@ -147,7 +187,7 @@ public struct MetalContextDescriptor: Equatable, Hashable, Sendable {
   }
 }
 
-/// OpenGL client API a dedicated EGL session creates its context for.
+/// The OpenGL API that a context renders with.
 ///
 /// See `mln_open_gl_client_api` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
@@ -159,11 +199,8 @@ public struct OpenGlClientApi: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
-  /// No client API is named.
   public static let unspecified: OpenGlClientApi = .init(rawValue: 0)
-  /// Desktop OpenGL, as EGL_OPENGL_API names it.
   public static let gl: OpenGlClientApi = .init(rawValue: 1)
-  /// OpenGL ES, as EGL_OPENGL_ES_API names it.
   public static let gles: OpenGlClientApi = .init(rawValue: 2)
   public var description: String {
     switch rawValue {
@@ -175,14 +212,14 @@ public struct OpenGlClientApi: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// OpenGL backend context fields shared by OpenGL render targets.
+/// How a render session gets the OpenGL context that it renders with.
+///
+/// Keep the objects that it names alive until a detach or release of the
+/// session completes, or an abandon of it returns.
 ///
 /// See `mln_open_gl_context_descriptor` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
 public struct OpenGlContextDescriptor: Equatable, Hashable, Sendable {
-  /// Whether the session shares its driver thread and graphics objects with the
-  /// host. A private EGL or WGL owned texture and a transferred WebGL canvas
-  /// are dedicated to their core worker.
   public var ownership: OpenGlContextOwnership
   public var data: OpenGlContextDescriptorData
   public init(
@@ -191,28 +228,6 @@ public struct OpenGlContextDescriptor: Equatable, Hashable, Sendable {
   ) {
     self.ownership = ownership
     self.data = data
-  }
-
-  init(
-    raw: mln_open_gl_context_descriptor,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    ownership = OpenGlContextOwnership(rawValue: raw.ownership.rawValue)
-    data = try { () throws -> OpenGlContextDescriptorData in
-      switch raw.platform
-        .rawValue
-      {
-      case MLN_OPEN_GL_CONTEXT_PLATFORM_WGL
-        .rawValue: return .wgl(WglContextDescriptor(raw: raw.data
-            .wgl)) case MLN_OPEN_GL_CONTEXT_PLATFORM_EGL
-                  .rawValue: return .egl(EglContextDescriptor(raw: raw.data
-            .egl)) case MLN_OPEN_GL_CONTEXT_PLATFORM_WEB_GL
-                  .rawValue: return try .webGl(WebGlContextDescriptor(raw: raw
-            .data
-            .web_gl)) default: throw MaplibreError
-        .invalidState("native union contains an unsupported variant")
-      }
-    }()
   }
 
   func nativeValue(arena: NativeInputArena) throws
@@ -233,7 +248,7 @@ public struct OpenGlContextDescriptor: Equatable, Hashable, Sendable {
   }
 }
 
-/// Backend-specific OpenGL context data.
+/// The WGL, EGL, or WebGL part of an OpenGL context descriptor.
 ///
 /// See `mln_open_gl_context_descriptor_data` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
@@ -243,8 +258,7 @@ public enum OpenGlContextDescriptorData: Equatable, Hashable, Sendable {
   case webGl(WebGlContextDescriptor)
 }
 
-/// How a session's OpenGL context relates to its driver thread and host
-/// graphics state.
+/// Whether a render session's OpenGL context shares objects with yours.
 ///
 /// See `mln_open_gl_context_ownership` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
@@ -256,9 +270,9 @@ public struct OpenGlContextOwnership: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
-  /// The session shares its thread with host graphics work.
+  /// The session's context shares objects with your `share_context`.
   public static let shared: OpenGlContextOwnership = .init(rawValue: 0)
-  /// The session keeps its own OpenGL context current on its thread.
+  /// The session's context shares objects with no other context.
   public static let dedicated: OpenGlContextOwnership = .init(rawValue: 1)
   public var description: String {
     switch rawValue {
@@ -269,7 +283,7 @@ public struct OpenGlContextOwnership: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// OpenGL context providers supported by this build.
+/// An OpenGL context platform, as a bit in a set.
 ///
 /// See `mln_open_gl_context_provider_flag` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
@@ -283,13 +297,16 @@ public struct OpenGlContextProviderFlag: OptionSet, NativeOpenValue, Equatable,
 
   public static let wgl: OpenGlContextProviderFlag = .init(rawValue: 1)
   public static let egl: OpenGlContextProviderFlag = .init(rawValue: 2)
-  /// Browser WebGL context imported into an Emscripten module.
   public static let webGl: OpenGlContextProviderFlag = .init(rawValue: 4)
 }
 
-/// Host lock on the graphics queue that a session shares with its host, copied
-/// by a successful attach. The callback runs on the session's graphics thread
-/// or on the thread that abandons the session.
+/// Your lock on a Vulkan queue that you and a render session both submit to.
+///
+/// The session holds the lock only while it submits or presents to the queue.
+/// Set both `lock` and `unlock`, or neither when you don't submit to the queue
+/// yourself.
+///
+/// It can run on a library thread, and it can't call the library.
 ///
 /// See `mln_queue_lock` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
@@ -329,16 +346,15 @@ private func invokeQueueLockUnlock(user_data: UnsafeMutableRawPointer?) {
   box.value.unlock?()
 }
 
-/// Takes or returns the host's lock on the queue that a session shares with it.
-/// Native code relies on the lock being held or released when the call returns.
-/// The callback runs on the session's graphics thread or on the thread that
-/// abandons the session.
+/// Locks or unlocks the Vulkan queue that you share with a render session.
+///
+/// It can run on a library thread, and it can't call the library.
 ///
 /// See `mln_queue_lock_callback` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
 public typealias QueueLockCallback = @Sendable () -> Void
 
-/// Execution placement for one render session.
+/// The thread that runs a render session's graphics work.
 ///
 /// See `mln_render_driver_kind` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
@@ -350,11 +366,9 @@ public struct RenderDriverKind: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
-  /// Native code initializes, services, and tears down transferable graphics
-  /// state on a library-owned thread.
+  /// A library thread.
   public static let coreWorker: RenderDriverKind = .init(rawValue: 1)
-  /// The host services driver work on the thread or realm where its graphics
-  /// context is current.
+  /// Your thread, when it calls `RenderSessionHandle.serviceDriverWork()`.
   public static let callerGraphicsThread: RenderDriverKind = .init(rawValue: 2)
   public var description: String {
     switch rawValue {
@@ -365,59 +379,56 @@ public struct RenderDriverKind: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// Common attachment policy copied before an attach call returns.
+/// Options for attaching a render session to a map.
 ///
 /// See `mln_render_session_attach_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
 public struct RenderSessionAttachOptions: Sendable {
-  /// Where the session's driver runs. Required.
+  /// The thread that runs the session's graphics work, which depends on the
+  /// target:
+  ///
+  /// - `RenderDriverKind.callerGraphicsThread` for a shared or dedicated EGL or
+  ///   WGL context, an existing WebGL context, or a browser's WebGPU device.
+  /// - `RenderDriverKind.coreWorker` for a transferred WebGL canvas, an
+  ///   Android, OpenHarmony, or Win32 window, a Wayland surface, a ring of
+  ///   Android hardware buffers, dmabufs, DXGI shared textures, or IOSurfaces,
+  ///   or an offscreen session.
+  /// - Either one for another Metal or Vulkan target.
+  ///
+  /// An attach with another driver fails with `Status.unsupported`.
   public var driver: RenderDriverKind
-  /// Requested slot count of a session-owned texture ring, up to 8. Zero
-  /// selects 2, so the host can retain one frame while the session renders its
-  /// replacement. Private targets grant one slot regardless of this value. A
-  /// borrowed texture ring's depth is its texture count, so borrowed and other
-  /// targets ignore this value.
-  public var requestedTextureRingDepth: UInt32
-  /// Producer synchronization for acquired texture frames.
-  /// `GpuSyncKind.openGlFence` requires a shared EGL or WGL texture target and
-  /// a caller-graphics-thread driver. Other targets support only CPU completion
-  /// and fail an unsupported request.
-  public var producerSyncKind: GpuSyncKind
-  /// Wakes the receiver when the frame-result queue becomes nonempty.
+  /// The kinds of `GpuSync` that you can wait on before you read an acquired
+  /// frame. The session uses one of them that its target supports. Zero lets
+  /// the session pick a kind that names no object to wait on.
+  public var producerSyncKinds: GpuSyncKindFlag
+  /// Called when frame results are waiting for
+  /// `RenderSessionHandle.drainFrameResults()`. It isn't called again until a
+  /// drain takes them.
   public var frameWake: Wake
-  /// Wakes the graphics receiver when caller-driver work is available,
-  /// including work that a finished driver result releases.
+  /// Called when the session has something new to draw. Demand a frame at your
+  /// next display refresh. It isn't called again until you demand a frame, or
+  /// while the session has no target.
+  public var redrawWake: Wake
+  /// Called when a session driven by `RenderDriverKind.callerGraphicsThread`
+  /// has work for `RenderSessionHandle.serviceDriverWork()`. It isn't called
+  /// again until a service runs.
   public var driverWorkWake: Wake
-  /// Host lock on the graphics queue, disabled by default. Only Vulkan targets
-  /// accept an enabled lock; other backends fail the attach with
-  /// `Status.unsupported`.
+  /// Your lock on the Vulkan queue, when you submit to it yourself.
   public var queueLock: QueueLock
   public init(
     driver: RenderDriverKind,
-    requestedTextureRingDepth: UInt32 = 0,
-    producerSyncKind: GpuSyncKind = .init(rawValue: 0),
+    producerSyncKinds: GpuSyncKindFlag = .init(rawValue: 0),
     frameWake: Wake = .init(),
+    redrawWake: Wake = .init(),
     driverWorkWake: Wake = .init(),
     queueLock: QueueLock = .init()
   ) {
     self.driver = driver
-    self.requestedTextureRingDepth = requestedTextureRingDepth
-    self.producerSyncKind = producerSyncKind
+    self.producerSyncKinds = producerSyncKinds
     self.frameWake = frameWake
+    self.redrawWake = redrawWake
     self.driverWorkWake = driverWorkWake
     self.queueLock = queueLock
-  }
-
-  init(
-    raw: mln_render_session_attach_options,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    driver = RenderDriverKind(rawValue: raw.driver.rawValue)
-    requestedTextureRingDepth = raw.requested_texture_ring_depth
-    producerSyncKind = GpuSyncKind(rawValue: raw.producer_sync_kind.rawValue)
-    frameWake = Wake()
-    driverWorkWake = Wake()
-    queueLock = QueueLock()
   }
 
   func nativeValue(arena: NativeInputArena) throws
@@ -426,45 +437,54 @@ public struct RenderSessionAttachOptions: Sendable {
     var raw = mln_render_session_attach_options()
     raw.size = UInt32(MemoryLayout<mln_render_session_attach_options>.size)
     raw.driver = mln_render_driver_kind(rawValue: driver.rawValue)
-    raw.requested_texture_ring_depth = requestedTextureRingDepth
-    raw
-      .producer_sync_kind = mln_gpu_sync_kind(rawValue: producerSyncKind
-        .rawValue)
+    raw.producer_sync_kinds = producerSyncKinds.rawValue
     raw.frame_wake = try frameWake.nativeValue(arena: arena)
+    raw.redraw_wake = try redrawWake.nativeValue(arena: arena)
     raw.driver_work_wake = try driverWorkWake.nativeValue(arena: arena)
     raw.queue_lock = try queueLock.nativeValue(arena: arena)
     return raw
   }
 }
 
-/// Driver and target capabilities fixed for one attached render session.
+/// What an attached render session supports.
 ///
 /// See `mln_render_session_capabilities` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
 public struct RenderSessionCapabilities: Equatable, Hashable, Sendable {
   public var driver: RenderDriverKind
-  /// Granted texture ring depth: the slot count of a session-owned ring, or the
-  /// texture count of a borrowed one. Zero for a surface.
+  /// How many textures the session's texture ring has.
   public var textureRingDepth: UInt32
   public var flags: RenderSessionCapabilityFlag
+  /// The kind of `GpuSync` that `AcquiredFrameHandle.withProducerSync()`
+  /// reports.
+  public var producerSyncKind: GpuSyncKind
+  /// The kinds of `GpuSync` that `AcquiredFrameHandle.release()` accepts. They
+  /// depend on the target and on what the device supports.
+  public var consumerSyncKinds: GpuSyncKindFlag
   public init(
     driver: RenderDriverKind = .init(rawValue: 0),
     textureRingDepth: UInt32 = 0,
-    flags: RenderSessionCapabilityFlag = .init(rawValue: 0)
+    flags: RenderSessionCapabilityFlag = .init(rawValue: 0),
+    producerSyncKind: GpuSyncKind = .init(rawValue: 0),
+    consumerSyncKinds: GpuSyncKindFlag = .init(rawValue: 0)
   ) {
     self.driver = driver
     self.textureRingDepth = textureRingDepth
     self.flags = flags
+    self.producerSyncKind = producerSyncKind
+    self.consumerSyncKinds = consumerSyncKinds
   }
 
   init(raw: mln_render_session_capabilities) {
     driver = RenderDriverKind(rawValue: raw.driver.rawValue)
     textureRingDepth = raw.texture_ring_depth
     flags = RenderSessionCapabilityFlag(rawValue: raw.flags)
+    producerSyncKind = GpuSyncKind(rawValue: raw.producer_sync_kind.rawValue)
+    consumerSyncKinds = GpuSyncKindFlag(rawValue: raw.consumer_sync_kinds)
   }
 }
 
-/// Optional render-session capabilities.
+/// Something that a render session can do.
 ///
 /// See `mln_render_session_capability_flag` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
@@ -477,35 +497,37 @@ public struct RenderSessionCapabilityFlag: OptionSet, NativeOpenValue,
     self.rawValue = rawValue
   }
 
+  /// `RenderSessionHandle.acquireFrame()` can take the frames it renders.
   public static let frameAcquisition: RenderSessionCapabilityFlag =
     .init(rawValue: 1)
+  /// `RenderSessionHandle.readTexture()` can copy its texture to memory.
   public static let readback: RenderSessionCapabilityFlag = .init(rawValue: 2)
-  public static let consumerSync: RenderSessionCapabilityFlag =
-    .init(rawValue: 4)
+  /// It shows frames on a surface.
   public static let presentation: RenderSessionCapabilityFlag =
-    .init(rawValue: 8)
+    .init(rawValue: 4)
 }
 
-/// Vulkan backend context fields shared by Vulkan render targets.
+/// The Vulkan device and queue that a render session uses.
+///
+/// Keep these objects alive until a detach or release of the session completes,
+/// or an abandon of it returns.
 ///
 /// See `mln_vulkan_context_descriptor` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
 public struct VulkanContextDescriptor: Equatable, Hashable, Sendable {
-  /// Borrowed VkInstance. Required.
+  /// A `VkInstance`.
   public var instance: NativePointer
-  /// Borrowed VkPhysicalDevice. Required.
+  /// A `VkPhysicalDevice`.
   public var physicalDevice: NativePointer
-  /// Borrowed VkDevice. Required.
+  /// A `VkDevice`.
   public var device: NativePointer
-  /// Borrowed graphics VkQueue. Required. The session's driver submits to it
-  /// from its own thread, so a host that uses the same queue passes
-  /// `RenderSessionAttachOptions.queueLock` at attach.
+  /// A `VkQueue` from `graphics_queue_family_index` that supports graphics. If
+  /// you submit to it too, set `RenderSessionAttachOptions.queueLock`.
   public var graphicsQueue: NativePointer
-  /// Queue family index for graphics_queue. Must support graphics commands.
   public var graphicsQueueFamilyIndex: UInt32
-  /// PFN_vkGetInstanceProcAddr for the loader that created the instance.
+  /// Your `vkGetInstanceProcAddr`, or null to use the Vulkan loader's.
   public var getInstanceProcAddr: NativePointer
-  /// PFN_vkGetDeviceProcAddr for the loader that created the Vulkan device.
+  /// Your `vkGetDeviceProcAddr`, or null to look it up from the instance.
   public var getDeviceProcAddr: NativePointer
   public init(
     instance: NativePointer,
@@ -563,16 +585,15 @@ public struct VulkanContextDescriptor: Equatable, Hashable, Sendable {
   }
 }
 
-/// WebGL context fields shared by OpenGL render targets in the browser.
+/// The WebGL context or canvas that a render session uses.
 ///
 /// See `mln_web_gl_context_descriptor` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
 public struct WebGlContextDescriptor: Equatable, Hashable, Sendable {
   public var kind: WebGlContextKind
-  /// Borrowed EMSCRIPTEN_WEBGL_CONTEXT_HANDLE for EXISTING. Must be positive.
+  /// Your `EMSCRIPTEN_WEBGL_CONTEXT_HANDLE`, for an existing context.
   public var context: Int32
-  /// Copied UTF-8 Emscripten target selector for TRANSFERRED_CANVAS. The HTML
-  /// canvas must still be transferable when attachment starts.
+  /// The canvas's CSS selector, for a transferred canvas.
   public var canvasSelector: String
   public init(
     kind: WebGlContextKind = .init(rawValue: 0),
@@ -582,18 +603,6 @@ public struct WebGlContextDescriptor: Equatable, Hashable, Sendable {
     self.kind = kind
     self.context = context
     self.canvasSelector = canvasSelector
-  }
-
-  init(
-    raw: mln_web_gl_context_descriptor,
-    recordBytes _: UnsafeRawBufferPointer? = nil
-  ) throws {
-    kind = WebGlContextKind(rawValue: raw.kind.rawValue)
-    context = raw.context
-    canvasSelector = try NativeString.copyUTF8(
-      data: raw.canvas_selector.data,
-      size: raw.canvas_selector.size
-    )
   }
 
   func nativeValue(arena: NativeInputArena) throws
@@ -607,7 +616,7 @@ public struct WebGlContextDescriptor: Equatable, Hashable, Sendable {
   }
 }
 
-/// WebGL context placement.
+/// How a render session gets its WebGL context.
 ///
 /// See `mln_web_gl_context_kind` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
@@ -619,10 +628,11 @@ public struct WebGlContextKind: RawRepresentable, CustomStringConvertible,
     self.rawValue = rawValue
   }
 
-  /// Use a host-created context on its current browser agent.
+  /// The session uses a context that you created with
+  /// `emscripten_webgl_create_context()`.
   public static let existing: WebGlContextKind = .init(rawValue: 0)
-  /// Transfer the canvas named by canvas_selector to a native worker and create
-  /// a WebGL 2 context there.
+  /// The library transfers the canvas that `canvas_selector` names to a worker
+  /// and creates the context there.
   public static let transferredCanvas: WebGlContextKind = .init(rawValue: 1)
   public var description: String {
     switch rawValue {
@@ -633,19 +643,16 @@ public struct WebGlContextKind: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// WGL context fields shared by OpenGL render targets on Windows.
+/// The WGL objects that a render session makes its OpenGL context from.
 ///
 /// See `mln_wgl_context_descriptor` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
 public struct WglContextDescriptor: Equatable, Hashable, Sendable {
-  /// Borrowed HDC used to create the session context. Required. A dedicated
-  /// owned texture makes its context current on this HDC from its core worker.
+  /// An `HDC`.
   public var deviceContext: NativePointer
-  /// Borrowed HGLRC whose share group the session context joins. Required under
-  /// shared ownership. A dedicated session joins no share group, so it must be
-  /// null there.
+  /// Your `HGLRC`, for a shared context.
   public var shareContext: NativePointer
-  /// Optional wglGetProcAddress-compatible function for the host loader.
+  /// Your `wglGetProcAddress`, or null to use the system's.
   public var getProcAddress: NativePointer
   public init(
     deviceContext: NativePointer,
@@ -680,3 +687,15 @@ public struct WglContextDescriptor: Equatable, Hashable, Sendable {
     return raw
   }
 }
+
+/// The most textures that a render session's texture ring can have.
+///
+/// See `MLN_TEXTURE_RING_MAX_DEPTH` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
+public let textureRingMaxDepth: UInt32 = 8
+
+/// The null Vulkan non-dispatchable handle.
+///
+/// See `MLN_VULKAN_NON_DISPATCHABLE_HANDLE_NULL` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
+public let vulkanNonDispatchableHandleNull: UInt64 = 0
