@@ -11,13 +11,13 @@ import PackageDescription
 let targets: [Target] = [
   .binaryTarget(
     name: "MaplibreNativeC",
-    url: "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/MaplibreNativeC.xcframework.zip",
-    checksum: "5116a13f385dc49d3c53e9f1e17e03bd5818f3a8a0c98b653bae36bab91583e3"
+    url: "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.1/MaplibreNativeC.xcframework.zip",
+    checksum: "63e92c144152f86bf83411aea3d4ad927793fdfb9ad1010a3dec07d26f95c86b"
   ),
   .binaryTarget(
     name: "MaplibreNativeCStatic",
-    url: "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/MaplibreNativeCStatic.artifactbundle.zip",
-    checksum: "3597fcff41f0ec3ba76e1d3d947f6537cb0728c7c023b4e6913cfe062b75f470"
+    url: "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.1/MaplibreNativeCStatic.artifactbundle.zip",
+    checksum: "aa2d2177569989314cd493be8ae5a69f3980b82ed0f90248cf53d3a22846a335"
   ),
   .target(
     name: "MaplibreNativeCLinkage",
