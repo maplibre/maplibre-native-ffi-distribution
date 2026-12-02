@@ -3,64 +3,6 @@
 internal import MaplibreNativeC
 import Foundation
 
-/// How a gesture's zoom, bearing, or pitch keeps changing after release.
-///
-/// See `mln_anchored_momentum` in the
-/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
-public struct AnchoredMomentum: Equatable, Hashable, Sendable {
-  /// How fast the value changed at release: zoom levels per second for zoom,
-  /// and degrees per second for bearing and pitch. The part moves only when
-  /// this is set.
-  public var velocity: Double?
-  /// The screen point that the change keeps in place. Without one, the change
-  /// keeps the center of the view in place.
-  public var anchor: ScreenPoint?
-  public var decay: MomentumDecay
-  /// Where the part settles. Without this, it stays where the gesture and its
-  /// glide leave it.
-  public var snap: MomentumSnap?
-  public init(
-    velocity: Double? = nil,
-    anchor: ScreenPoint? = nil,
-    decay: MomentumDecay = .init(),
-    snap: MomentumSnap? = nil
-  ) {
-    self.velocity = velocity
-    self.anchor = anchor
-    self.decay = decay
-    self.snap = snap
-  }
-
-  init(raw: mln_anchored_momentum) {
-    velocity = raw.fields & MLN_ANCHORED_MOMENTUM_VELOCITY.rawValue != 0 ? raw
-      .velocity : nil
-    anchor = raw.fields & MLN_ANCHORED_MOMENTUM_ANCHOR
-      .rawValue != 0 ? ScreenPoint(raw: raw.anchor) : nil
-    decay = MomentumDecay(raw: raw.decay)
-    snap = raw.fields & MLN_ANCHORED_MOMENTUM_SNAP
-      .rawValue != 0 ? MomentumSnap(raw: raw.snap) : nil
-  }
-
-  func nativeValue() -> mln_anchored_momentum {
-    var raw = mln_anchored_momentum()
-    raw.fields = 0
-    if let item = velocity {
-      raw.fields |= MLN_ANCHORED_MOMENTUM_VELOCITY.rawValue; raw
-        .velocity = item
-    }
-    if let item = anchor {
-      raw.fields |= MLN_ANCHORED_MOMENTUM_ANCHOR.rawValue; raw.anchor = item
-        .nativeValue()
-    }
-    raw.decay = decay.nativeValue()
-    if let item = snap {
-      raw.fields |= MLN_ANCHORED_MOMENTUM_SNAP.rawValue; raw.snap = item
-        .nativeValue()
-    }
-    return raw
-  }
-}
-
 /// How a camera change animates.
 ///
 /// See `mln_animation_options` in the
@@ -72,6 +14,11 @@ public struct AnimationOptions: Sendable {
   public var velocity: Double?
   /// The zoom level at the peak of a fly animation.
   public var minZoom: Double?
+  /// The longest a fly animation may take. A fly animation whose duration, set
+  /// or derived from `velocity`, is longer moves the camera at once instead,
+  /// and so does one too slow for the library to time, without this field.
+  /// Other animations ignore it.
+  public var maxDurationMs: Double?
   public var easing: UnitBezier?
   /// An ID that `MapHandle.cancelCameraTransitionsWithId()` cancels the change
   /// by. Several changes can share one.
@@ -81,6 +28,7 @@ public struct AnimationOptions: Sendable {
     durationMs: Double? = nil,
     velocity: Double? = nil,
     minZoom: Double? = nil,
+    maxDurationMs: Double? = nil,
     easing: UnitBezier? = nil,
     transitionId: UInt64? = nil,
     endHandler: CameraTransitionHandler = .init()
@@ -88,6 +36,7 @@ public struct AnimationOptions: Sendable {
     self.durationMs = durationMs
     self.velocity = velocity
     self.minZoom = minZoom
+    self.maxDurationMs = maxDurationMs
     self.easing = easing
     self.transitionId = transitionId
     self.endHandler = endHandler
@@ -105,6 +54,10 @@ public struct AnimationOptions: Sendable {
     }
     if let item = minZoom {
       raw.fields |= MLN_ANIMATION_OPTION_MIN_ZOOM.rawValue; raw.min_zoom = item
+    }
+    if let item = maxDurationMs {
+      raw.fields |= MLN_ANIMATION_OPTION_MAX_DURATION.rawValue; raw
+        .max_duration_ms = item
     }
     if let item = easing {
       raw.fields |= MLN_ANIMATION_OPTION_EASING.rawValue; raw.easing = item
@@ -313,7 +266,7 @@ public struct CameraBounds: Equatable, Hashable, Sendable {
   }
 }
 
-/// A change to the camera from where it is now, for gestures.
+/// A change to the camera from where it is now.
 ///
 /// See `mln_camera_delta` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -330,29 +283,21 @@ public struct CameraDelta: Sendable {
   /// needs one of them, and it combines with `offset` only in a delta without a
   /// duration.
   public var anchor: ScreenPoint?
-  /// How the gesture keeps moving after this delta. Only a delta in the
-  /// `GesturePhase.end` phase carries it.
-  public var momentum: GestureMomentum?
   public var animation: AnimationOptions
-  public var gesturePhase: GesturePhase
   public init(
     offset: ScreenPoint? = nil,
     scale: Double? = nil,
     bearing: Double? = nil,
     pitch: Double? = nil,
     anchor: ScreenPoint? = nil,
-    momentum: GestureMomentum? = nil,
-    animation: AnimationOptions = .init(),
-    gesturePhase: GesturePhase = .init(rawValue: 0)
+    animation: AnimationOptions = .init()
   ) {
     self.offset = offset
     self.scale = scale
     self.bearing = bearing
     self.pitch = pitch
     self.anchor = anchor
-    self.momentum = momentum
     self.animation = animation
-    self.gesturePhase = gesturePhase
   }
 
   func nativeValue(arena: NativeInputArena) throws -> mln_camera_delta {
@@ -376,52 +321,68 @@ public struct CameraDelta: Sendable {
       raw.fields |= MLN_CAMERA_DELTA_ANCHOR.rawValue; raw.anchor = item
         .nativeValue()
     }
-    if let item = momentum {
-      raw.fields |= MLN_CAMERA_DELTA_MOMENTUM.rawValue; raw.momentum = item
-        .nativeValue()
-    }
     raw.animation = try animation.nativeValue(arena: arena)
-    raw.gesture_phase = mln_gesture_phase(rawValue: gesturePhase.rawValue)
     return raw
   }
 }
 
 /// Options for finding the camera that fits an area.
 ///
+/// The area fits inside the view inset by the camera's padding and by `margin`.
+/// Together, the left and right insets must add up to less than the map's
+/// width, and the top and bottom to less than its height.
+///
 /// See `mln_camera_fit_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct CameraFitOptions: Equatable, Hashable, Sendable {
-  /// Space to leave between the area and each edge of the map. The left and
-  /// right insets must add up to less than the map's width, and the top and
-  /// bottom to less than its height.
+  /// Space to leave between the area and each edge of the padded view, 0 by
+  /// default. An uneven margin moves the area off the camera's center.
+  public var margin: EdgeInsets?
+  /// The camera's padding. Without it, the camera keeps the padding that the
+  /// map's camera animations head for, or else the map's padding.
   public var padding: EdgeInsets?
-  /// The rotation from north, in degrees.
+  /// The rotation from north, in degrees. Without it, the map's.
   public var bearing: Double?
-  /// The tilt toward the horizon, in degrees.
+  /// The tilt toward the horizon, in degrees. Without it, the map's.
   public var pitch: Double?
+  /// The highest zoom that the fit may choose, as for an area too small to fill
+  /// the view. Without it, the map's maximum zoom.
+  public var maxZoom: Double?
   public init(
+    margin: EdgeInsets? = nil,
     padding: EdgeInsets? = nil,
     bearing: Double? = nil,
-    pitch: Double? = nil
+    pitch: Double? = nil,
+    maxZoom: Double? = nil
   ) {
+    self.margin = margin
     self.padding = padding
     self.bearing = bearing
     self.pitch = pitch
+    self.maxZoom = maxZoom
   }
 
   init(raw: mln_camera_fit_options) {
+    margin = raw.fields & MLN_CAMERA_FIT_OPTION_MARGIN
+      .rawValue != 0 ? EdgeInsets(raw: raw.margin) : nil
     padding = raw.fields & MLN_CAMERA_FIT_OPTION_PADDING
       .rawValue != 0 ? EdgeInsets(raw: raw.padding) : nil
     bearing = raw.fields & MLN_CAMERA_FIT_OPTION_BEARING.rawValue != 0 ? raw
       .bearing : nil
     pitch = raw.fields & MLN_CAMERA_FIT_OPTION_PITCH.rawValue != 0 ? raw
       .pitch : nil
+    maxZoom = raw.fields & MLN_CAMERA_FIT_OPTION_MAX_ZOOM.rawValue != 0 ? raw
+      .max_zoom : nil
   }
 
   func nativeValue() -> mln_camera_fit_options {
     var raw = mln_camera_fit_options()
     raw.fields = 0
     raw.size = UInt32(MemoryLayout<mln_camera_fit_options>.size)
+    if let item = margin {
+      raw.fields |= MLN_CAMERA_FIT_OPTION_MARGIN.rawValue; raw.margin = item
+        .nativeValue()
+    }
     if let item = padding {
       raw.fields |= MLN_CAMERA_FIT_OPTION_PADDING.rawValue; raw.padding = item
         .nativeValue()
@@ -432,6 +393,10 @@ public struct CameraFitOptions: Equatable, Hashable, Sendable {
     if let item = pitch {
       raw.fields |= MLN_CAMERA_FIT_OPTION_PITCH.rawValue; raw.pitch = item
     }
+    if let item = maxZoom {
+      raw.fields |= MLN_CAMERA_FIT_OPTION_MAX_ZOOM.rawValue; raw
+        .max_zoom = item
+    }
     return raw
   }
 }
@@ -439,7 +404,10 @@ public struct CameraFitOptions: Equatable, Hashable, Sendable {
 /// A camera change that fits an area, for `MapHandle.fitCameraToLatLngBounds()`
 /// and the other fit commands.
 ///
-/// A jump uses only the end handler of `animation`, as in `CameraUpdate`.
+/// Animations of the padding, bearing, and pitch that `fit` doesn't set keep
+/// running, unless the change's center stops them, as
+/// `CameraTransitionOutcome.replaced` describes. A jump uses only the end
+/// handler of `animation`, as in `CameraUpdate`.
 ///
 /// See `mln_camera_fit_update` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
@@ -595,24 +563,17 @@ public struct CameraTransitionEnd: Equatable, Hashable, Sendable {
   /// The generation of the first map snapshot that shows where the change left
   /// the camera, or 0 when the map closed first.
   public var generation: UInt64
-  /// How fast a gesture's momentum still moved when it was cancelled, which the
-  /// next gesture can add to its own release velocities. Zero for every other
-  /// end.
-  public var velocity: CameraVelocity
   public init(
     outcome: CameraTransitionOutcome = .init(rawValue: 0),
-    generation: UInt64 = 0,
-    velocity: CameraVelocity = .init()
+    generation: UInt64 = 0
   ) {
     self.outcome = outcome
     self.generation = generation
-    self.velocity = velocity
   }
 
   init(raw: mln_camera_transition_end) {
     outcome = CameraTransitionOutcome(rawValue: raw.outcome.rawValue)
     generation = raw.generation
-    velocity = CameraVelocity(raw: raw.velocity)
   }
 }
 
@@ -687,11 +648,10 @@ public struct CameraTransitionOutcome: RawRepresentable,
   /// The camera finished the change.
   public static let completed: CameraTransitionOutcome = .init(rawValue: 0)
   /// `MapHandle.cancelCameraTransitions()`,
-  /// `MapHandle.cancelCameraTransitionsWithId()`, a gesture's
-  /// `GesturePhase.begin` or `GesturePhase.cancel`,
-  /// `MapHandle.setFreeCameraOptions()`, or a resize that moved the camera back
-  /// inside its bounds stopped the change. A command that fails before it moves
-  /// the camera also reports this.
+  /// `MapHandle.cancelCameraTransitionsWithId()`, a gesture that a gesture
+  /// recognizer begins or cancels, `MapHandle.setFreeCameraOptions()`, or a
+  /// resize that moved the camera back inside its bounds stopped the change. A
+  /// command that fails before it moves the camera also reports this.
   public static let cancelled: CameraTransitionOutcome = .init(rawValue: 1)
   /// The map closed before the change ended.
   public static let closed: CameraTransitionOutcome = .init(rawValue: 2)
@@ -725,17 +685,14 @@ public struct CameraUpdate: Sendable {
   public var mode: CameraUpdateMode
   public var camera: CameraOptions
   public var animation: AnimationOptions
-  public var gesturePhase: GesturePhase
   public init(
     mode: CameraUpdateMode = .init(rawValue: 0),
     camera: CameraOptions = .init(),
-    animation: AnimationOptions = .init(),
-    gesturePhase: GesturePhase = .init(rawValue: 0)
+    animation: AnimationOptions = .init()
   ) {
     self.mode = mode
     self.camera = camera
     self.animation = animation
-    self.gesturePhase = gesturePhase
   }
 
   func nativeValue(arena: NativeInputArena) throws -> mln_camera_update {
@@ -744,7 +701,6 @@ public struct CameraUpdate: Sendable {
     raw.mode = mln_camera_update_mode(rawValue: mode.rawValue)
     raw.camera = camera.nativeValue()
     raw.animation = try animation.nativeValue(arena: arena)
-    raw.gesture_phase = mln_gesture_phase(rawValue: gesturePhase.rawValue)
     return raw
   }
 }
@@ -777,37 +733,29 @@ public struct CameraUpdateMode: RawRepresentable, CustomStringConvertible,
   }
 }
 
-/// How fast each part of a camera change moves.
+/// How a graphics API's clip space holds depth.
 ///
-/// See `mln_camera_velocity` in the
+/// See `mln_clip_depth_range` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
-public struct CameraVelocity: Equatable, Hashable, Sendable {
-  /// How fast the map's content moves on the screen, in logical pixels per
-  /// second.
-  public var pan: ScreenPoint
-  /// In zoom levels per second.
-  public var zoom: Double
-  /// In degrees per second.
-  public var bearing: Double
-  /// In degrees per second.
-  public var pitch: Double
-  public init(
-    pan: ScreenPoint = .init(),
-    zoom: Double = 0,
-    bearing: Double = 0,
-    pitch: Double = 0
-  ) {
-    self.pan = pan
-    self.zoom = zoom
-    self.bearing = bearing
-    self.pitch = pitch
+public struct ClipDepthRange: RawRepresentable, CustomStringConvertible,
+  NativeOpenValue, Equatable, Hashable, Sendable
+{
+  public let rawValue: UInt32
+  public init(rawValue: UInt32) {
+    self.rawValue = rawValue
   }
 
-  init(raw: mln_camera_velocity) {
-    pan = ScreenPoint(raw: raw.pan)
-    zoom = raw.zoom
-    bearing = raw.bearing
-    pitch = raw.pitch
+  /// Clip z runs from 0 to w, as in Metal, Vulkan, WebGPU, Direct3D, and OpenGL
+  /// with `glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE)`.
+  public static let zeroToOne: ClipDepthRange = .init(rawValue: 1)
+  /// Clip z runs from -w to w, as in OpenGL by default.
+  public static let negativeOneToOne: ClipDepthRange = .init(rawValue: 2)
+  public var description: String {
+    switch rawValue {
+    case 1: return "zeroToOne"
+    case 2: return "negativeOneToOne"
+    default: return "ClipDepthRange(\(rawValue))"
+    }
   }
 }
 
@@ -952,6 +900,93 @@ public struct FeatureStateSelector: Equatable, Hashable, Sendable {
   }
 }
 
+/// Where a frame drew the map, and the depth that it wrote there.
+///
+/// World coordinates are Web Mercator's. x runs from 0 at 180° west to 1 at
+/// 180° east, and on past both into the copies of the world beside the first. y
+/// runs from 0 at the north edge of the Mercator world, about 85.05° north, to
+/// 1 at its south edge. z is the altitude in meters above sea level, at the
+/// scale of the heights of the map's 3D layers, and the map draws its ground at
+/// 0.
+///
+/// When the frame drew the map in a registered projection, such as `identity`,
+/// x and y are that projection's instead, and the world has no copies: (0, 0)
+/// is the top-left corner of the projection's tile 0/0/0, and (1, 1) its
+/// bottom-right corner. For `identity`, the tile spans -90° to 90° of longitude
+/// and of latitude.
+///
+/// `matrix` takes a world point to the clip coordinates where the frame drew
+/// it, with the camera's padding, roll, field of view, and center altitude, and
+/// the map's viewport and projection mode. Clip y points up, as the map draws
+/// with OpenGL, Metal, and WebGPU. The map negates clip y with Vulkan, so
+/// negate it there too. At high zooms, single precision can't tell nearby world
+/// points apart: subtract an origin near your geometry from its coordinates in
+/// double precision, and fold the origin into the matrix, before you convert to
+/// float.
+///
+/// Clip z follows `clip_depth_range`, the convention of the device's graphics
+/// API. With the API's default depth range of 0 to 1, a fragment that you draw
+/// through `matrix` gets the depth that the map's 3D layers, such as fill
+/// extrusions, wrote at the same place: 0 at `near_distance` from the camera,
+/// up to `far_depth` at `far_distance`. Depth-tested against the frame's depth,
+/// your fragments hide behind the map's 3D layers where those stand in front of
+/// them.
+///
+/// The frame's depth starts at 1. The map's 3D layers write the depth of each
+/// of their fragments. A 2D layer below every 3D layer of the style that draws
+/// opaque fragments, such as an opaque fill, writes one depth over all of them,
+/// wherever they are: the higher the layer, the lower its depth, and every one
+/// between `far_depth` and 1. Backgrounds, translucent fragments, and the 2D
+/// layers above a 3D layer, such as labels, write no depth. So what you draw
+/// through `matrix`, even on the ground, lies in front of every 2D layer.
+///
+/// While `globe` is true, the frame drew the map onto a globe, and its 2D
+/// layers wrote no depth. `matrix` then is the map's Mercator one, which
+/// doesn't place points on the globe.
+///
+/// See `mln_frame_projection` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct FrameProjection: Equatable, Hashable, Sendable {
+  public var matrix: Mat4
+  public var clipDepthRange: ClipDepthRange
+  /// The distance from the camera to the plane where the depth that you get
+  /// through `matrix` is 0, along the camera's view. Like `far_distance`, it is
+  /// in pixels of the map at the camera's zoom, where the world is 512 × 2^zoom
+  /// pixels wide.
+  public var nearDistance: Double
+  /// The distance to the plane where the depth is `far_depth`.
+  public var farDistance: Double
+  /// The depth at `far_distance`, below 1.
+  public var farDepth: Double
+  /// Whether the frame drew the map as a globe, alone or blending into
+  /// Mercator.
+  public var globe: Bool
+  public init(
+    matrix: Mat4 = .init(),
+    clipDepthRange: ClipDepthRange = .init(rawValue: 0),
+    nearDistance: Double = 0,
+    farDistance: Double = 0,
+    farDepth: Double = 0,
+    globe: Bool = false
+  ) {
+    self.matrix = matrix
+    self.clipDepthRange = clipDepthRange
+    self.nearDistance = nearDistance
+    self.farDistance = farDistance
+    self.farDepth = farDepth
+    self.globe = globe
+  }
+
+  init(raw: mln_frame_projection) {
+    matrix = Mat4(raw: raw.matrix)
+    clipDepthRange = ClipDepthRange(rawValue: raw.clip_depth_range.rawValue)
+    nearDistance = raw.near_distance
+    farDistance = raw.far_distance
+    farDepth = raw.far_depth
+    globe = raw.globe
+  }
+}
+
 /// A map camera's whole position and orientation in three dimensions.
 ///
 /// Its members mean the same as those of `FreeCameraOptions`.
@@ -977,9 +1012,15 @@ public struct FreeCamera: Equatable, Hashable, Sendable {
 /// See `mln_free_camera_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct FreeCameraOptions: Equatable, Hashable, Sendable {
-  /// The camera's position in Web Mercator units, where the world is 1 wide,
-  /// (0, 0) is its northwest corner, and (1, 1) is its southeast corner. `z` is
-  /// the altitude in the same units.
+  /// The camera's position in the map's world, which is 1 wide: (0, 0) is its
+  /// northwest corner and (1, 1) its southeast corner. `z` is the altitude in
+  /// the same units.
+  ///
+  /// On a Mercator map these are Web Mercator units. When the map's style
+  /// projection is a registered one, such as `identity`, they are that
+  /// projection's, as a frame's world coordinates are: (0, 0) is the top-left
+  /// corner of its tile 0/0/0, (1, 1) is its bottom-right corner, and `z`
+  /// counts the projection's units as meters.
   public var position: Vec3?
   /// The camera's rotation from looking straight down with north at the top of
   /// the screen.
@@ -1009,96 +1050,6 @@ public struct FreeCameraOptions: Equatable, Hashable, Sendable {
         .orientation = item.nativeValue()
     }
     return raw
-  }
-}
-
-/// How a gesture keeps moving the camera after the user lets go.
-///
-/// A part moves only when its velocity is set, and each part slows on its own.
-/// Every part defaults to `MomentumDecayModel.friction` with a half-life of 140
-/// ms, and these other defaults:
-///
-/// - Pan stops at 10 logical pixels per second, needs a release of at least
-///   200, and counts a release faster than 10000 as 10000.
-/// - Zoom stops at 0.01 levels per second and moves at most 2.5 levels. Its
-///   snap settles on the nearest whole level.
-/// - Bearing stops at 1 degree per second and needs a release of at least 60.
-///   Its snap settles on north within 7 degrees.
-/// - Pitch stops at 1 degree per second and needs a release of at least 5. Its
-///   snap settles flat within 7 degrees.
-///
-/// See `mln_gesture_momentum` in the
-/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
-public struct GestureMomentum: Equatable, Hashable, Sendable {
-  public var pan: PanMomentum
-  public var zoom: AnchoredMomentum
-  public var bearing: AnchoredMomentum
-  public var pitch: AnchoredMomentum
-  public init(
-    pan: PanMomentum = .init(),
-    zoom: AnchoredMomentum = .init(),
-    bearing: AnchoredMomentum = .init(),
-    pitch: AnchoredMomentum = .init()
-  ) {
-    self.pan = pan
-    self.zoom = zoom
-    self.bearing = bearing
-    self.pitch = pitch
-  }
-
-  init(raw: mln_gesture_momentum) {
-    pan = PanMomentum(raw: raw.pan)
-    zoom = AnchoredMomentum(raw: raw.zoom)
-    bearing = AnchoredMomentum(raw: raw.bearing)
-    pitch = AnchoredMomentum(raw: raw.pitch)
-  }
-
-  func nativeValue() -> mln_gesture_momentum {
-    var raw = mln_gesture_momentum()
-    raw.pan = pan.nativeValue()
-    raw.zoom = zoom.nativeValue()
-    raw.bearing = bearing.nativeValue()
-    raw.pitch = pitch.nativeValue()
-    return raw
-  }
-}
-
-/// Where a camera change falls in a gesture that the user makes.
-///
-/// `GesturePhase.begin` and `GesturePhase.update` mark a gesture in progress,
-/// and `GesturePhase.end` and `GesturePhase.cancel` end it.
-///
-/// See `mln_gesture_phase` in the
-/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
-public struct GesturePhase: RawRepresentable, CustomStringConvertible,
-  NativeOpenValue, Equatable, Hashable, Sendable
-{
-  public let rawValue: UInt32
-  public init(rawValue: UInt32) {
-    self.rawValue = rawValue
-  }
-
-  /// The change isn't part of a gesture.
-  public static let none: GesturePhase = .init(rawValue: 0)
-  /// The gesture starts. This cancels every running camera animation before the
-  /// change applies.
-  public static let begin: GesturePhase = .init(rawValue: 1)
-  /// The gesture continues. To start a gesture that keeps the running camera
-  /// animations, start it with this phase instead of `GesturePhase.begin`.
-  public static let update: GesturePhase = .init(rawValue: 2)
-  public static let end: GesturePhase = .init(rawValue: 3)
-  /// The platform cancelled the gesture. This also cancels every running camera
-  /// animation after the change applies.
-  public static let cancel: GesturePhase = .init(rawValue: 4)
-  public var description: String {
-    switch rawValue {
-    case 0: return "none"
-    case 1: return "begin"
-    case 2: return "update"
-    case 3: return "end"
-    case 4: return "cancel"
-    default: return "GesturePhase(\(rawValue))"
-    }
   }
 }
 
@@ -1206,27 +1157,6 @@ public struct LogicalSize: Equatable, Hashable, Sendable {
   }
 }
 
-/// A debug overlay that the map draws.
-///
-/// See `mln_map_debug_flag` in the
-/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
-public struct MapDebugFlag: OptionSet, NativeOpenValue, Equatable, Hashable,
-  Sendable
-{
-  public let rawValue: UInt32
-  public init(rawValue: UInt32) {
-    self.rawValue = rawValue
-  }
-
-  public static let tileBorders: MapDebugFlag = .init(rawValue: 2)
-  public static let parseStatus: MapDebugFlag = .init(rawValue: 4)
-  public static let timestamps: MapDebugFlag = .init(rawValue: 8)
-  public static let collision: MapDebugFlag = .init(rawValue: 16)
-  public static let overdraw: MapDebugFlag = .init(rawValue: 32)
-  public static let stencilClip: MapDebugFlag = .init(rawValue: 64)
-  public static let depthBuffer: MapDebugFlag = .init(rawValue: 128)
-}
-
 /// When a map renders.
 ///
 /// See `mln_map_mode` in the
@@ -1260,8 +1190,9 @@ public struct MapMode: RawRepresentable, CustomStringConvertible,
 /// See `mln_map_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct MapOptions: Equatable, Hashable, Sendable {
-  /// The map's first size, and its scale factor. The scale factor stays fixed
-  /// for the map's life, and every render session of the map renders at it.
+  /// The map's first size, and its scale factor. Render sessions of the map
+  /// render at its scale factor. `MapHandle.resize()` changes both, or
+  /// `RenderSessionHandle.resize()` while a render session is attached.
   public var initialExtent: LogicalExtent
   public var mapMode: MapMode
   /// Whether the map decodes MapLibre Tiles (MLT) that use FastPFOR integer
@@ -1272,31 +1203,58 @@ public struct MapOptions: Equatable, Hashable, Sendable {
   /// Whether the map keeps tiles in memory after they leave the view, so they
   /// show again without loading. Without it, the map keeps them.
   public var tileCacheEnabled: Bool?
+  /// Fonts for the text that a style's own fonts don't draw. A JSON array of
+  /// font files, each an object with a `url` and an optional `unicode-range`,
+  /// as in a font face of a style's `font-faces`. They shape, in order, the
+  /// text that glyph PBFs can't shape, such as Myanmar or Devanagari, or all
+  /// the text of a style without glyph PBFs, and draw the glyphs that come from
+  /// local fonts: those a style's PBFs lack, and CJK with
+  /// `local_ideographs_enabled`. Empty for the system's fonts alone.
+  public var fallbackFontFaces: String
+  /// Whether the map draws from the system's fonts what the style's fonts and
+  /// `fallback_font_faces` don't: fonts that the platform's font matcher picks
+  /// for the font stack's names, or for the character and the user's preferred
+  /// languages. It shapes with them the text that glyph PBFs can't shape, and
+  /// all the text of a style without glyph PBFs. Without it, the map does. The
+  /// first map that uses them waits for the matcher to load. In the browser,
+  /// the browser draws those glyphs in the font stack's families, then its
+  /// sans-serif font, one at a time.
+  public var systemFontsEnabled: Bool?
+  /// Whether CJK ideographs, kana and hangul come from local fonts
+  /// (`fallback_font_faces`, then the system's) before glyph PBFs, rather than
+  /// from a glyph PBF downloaded for every few characters. Without it, they do.
+  public var localIdeographsEnabled: Bool?
+  /// The terrain's skirts. Without it, `TerrainSkirtLength.auto`.
+  public var terrainSkirtLength: TerrainSkirtLength?
+  /// The most GPU memory, in bytes, for the layers drawn over the terrain. Past
+  /// it, the terrain farthest from the center of the view looks blurrier.
+  /// Without it, there's no limit.
+  public var terrainDrapeMemoryLimit: UInt64?
   public init(
     initialExtent: LogicalExtent,
     mapMode: MapMode = .init(rawValue: 0),
     fastPforEnabled: Bool = false,
     eventMask: RuntimeEventFlag? = nil,
-    tileCacheEnabled: Bool? = nil
+    tileCacheEnabled: Bool? = nil,
+    fallbackFontFaces: String = "",
+    systemFontsEnabled: Bool? = nil,
+    localIdeographsEnabled: Bool? = nil,
+    terrainSkirtLength: TerrainSkirtLength? = nil,
+    terrainDrapeMemoryLimit: UInt64? = nil
   ) {
     self.initialExtent = initialExtent
     self.mapMode = mapMode
     self.fastPforEnabled = fastPforEnabled
     self.eventMask = eventMask
     self.tileCacheEnabled = tileCacheEnabled
+    self.fallbackFontFaces = fallbackFontFaces
+    self.systemFontsEnabled = systemFontsEnabled
+    self.localIdeographsEnabled = localIdeographsEnabled
+    self.terrainSkirtLength = terrainSkirtLength
+    self.terrainDrapeMemoryLimit = terrainDrapeMemoryLimit
   }
 
-  init(raw: mln_map_options) {
-    initialExtent = LogicalExtent(raw: raw.initial_extent)
-    mapMode = MapMode(rawValue: raw.map_mode.rawValue)
-    fastPforEnabled = raw.fast_pfor_enabled
-    eventMask = raw.fields & MLN_MAP_OPTION_EVENT_MASK
-      .rawValue != 0 ? RuntimeEventFlag(rawValue: raw.event_mask) : nil
-    tileCacheEnabled = raw.fields & MLN_MAP_OPTION_TILE_CACHE_ENABLED
-      .rawValue != 0 ? raw.tile_cache_enabled : nil
-  }
-
-  func nativeValue() -> mln_map_options {
+  func nativeValue(arena: NativeInputArena) throws -> mln_map_options {
     var raw = mln_map_options()
     raw.fields = 0
     raw.size = UInt32(MemoryLayout<mln_map_options>.size)
@@ -1311,6 +1269,24 @@ public struct MapOptions: Equatable, Hashable, Sendable {
       raw.fields |= MLN_MAP_OPTION_TILE_CACHE_ENABLED.rawValue; raw
         .tile_cache_enabled = item
     }
+    raw.fallback_font_faces = arena.view(fallbackFontFaces)
+    if let item = systemFontsEnabled {
+      raw.fields |= MLN_MAP_OPTION_SYSTEM_FONTS_ENABLED.rawValue; raw
+        .system_fonts_enabled = item
+    }
+    if let item = localIdeographsEnabled {
+      raw.fields |= MLN_MAP_OPTION_LOCAL_IDEOGRAPHS_ENABLED.rawValue; raw
+        .local_ideographs_enabled = item
+    }
+    if let item = terrainSkirtLength {
+      raw.fields |= MLN_MAP_OPTION_TERRAIN_SKIRT_LENGTH.rawValue; raw
+        .terrain_skirt_length = mln_terrain_skirt_length(rawValue: item
+          .rawValue)
+    }
+    if let item = terrainDrapeMemoryLimit {
+      raw.fields |= MLN_MAP_OPTION_TERRAIN_DRAPE_MEMORY_LIMIT.rawValue; raw
+        .terrain_drape_memory_limit = item
+    }
     return raw
   }
 }
@@ -1320,12 +1296,12 @@ public struct MapOptions: Equatable, Hashable, Sendable {
 /// See `mln_map_snapshot` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
 public struct MapSnapshot: Equatable, Hashable, Sendable {
-  public var debugFlags: MapDebugFlag
   /// Grows with each change to the map's state.
   public var generation: UInt64
   /// Whether the style and every resource that the view needs have loaded.
   public var fullyLoaded: Bool
-  public var renderingStatsViewEnabled: Bool
+  /// Whether a gesture recognizer's gesture, or the glide and snap after it,
+  /// moves the camera.
   public var gestureInProgress: Bool
   public var transitionInProgress: Bool
   public var eventMask: RuntimeEventFlag
@@ -1335,11 +1311,11 @@ public struct MapSnapshot: Equatable, Hashable, Sendable {
   public var bounds: CameraBounds
   public var freeCamera: FreeCamera
   public var view: MapView
+  /// Whether the map draws as a globe, alone or blending into Mercator.
+  public var globeRendering: Bool
   public init(
-    debugFlags: MapDebugFlag = .init(rawValue: 0),
     generation: UInt64 = 0,
     fullyLoaded: Bool = false,
-    renderingStatsViewEnabled: Bool = false,
     gestureInProgress: Bool = false,
     transitionInProgress: Bool = false,
     eventMask: RuntimeEventFlag = .init(rawValue: 0),
@@ -1347,12 +1323,11 @@ public struct MapSnapshot: Equatable, Hashable, Sendable {
     tile: MapTileSettings = .init(),
     bounds: CameraBounds = .init(),
     freeCamera: FreeCamera = .init(),
-    view: MapView = .init()
+    view: MapView = .init(),
+    globeRendering: Bool = false
   ) {
-    self.debugFlags = debugFlags
     self.generation = generation
     self.fullyLoaded = fullyLoaded
-    self.renderingStatsViewEnabled = renderingStatsViewEnabled
     self.gestureInProgress = gestureInProgress
     self.transitionInProgress = transitionInProgress
     self.eventMask = eventMask
@@ -1361,13 +1336,12 @@ public struct MapSnapshot: Equatable, Hashable, Sendable {
     self.bounds = bounds
     self.freeCamera = freeCamera
     self.view = view
+    self.globeRendering = globeRendering
   }
 
   init(raw: mln_map_snapshot) {
-    debugFlags = MapDebugFlag(rawValue: raw.debug_flags)
     generation = raw.generation
     fullyLoaded = raw.fully_loaded
-    renderingStatsViewEnabled = raw.rendering_stats_view_enabled
     gestureInProgress = raw.gesture_in_progress
     transitionInProgress = raw.transition_in_progress
     eventMask = RuntimeEventFlag(rawValue: raw.event_mask)
@@ -1376,6 +1350,7 @@ public struct MapSnapshot: Equatable, Hashable, Sendable {
     bounds = CameraBounds(raw: raw.bounds)
     freeCamera = FreeCamera(raw: raw.free_camera)
     view = MapView(raw: raw.view)
+    globeRendering = raw.globe_rendering
   }
 }
 
@@ -1512,16 +1487,20 @@ public struct MapView: Equatable, Hashable, Sendable {
   public var extent: LogicalExtent
   public var projectionMode: ProjectionMode
   public var viewport: MapViewport
+  /// The style's projection at the camera's zoom.
+  public var projection: ProjectionDefinition
   public init(
     camera: Camera = .init(),
     extent: LogicalExtent = .init(),
     projectionMode: ProjectionMode = .init(),
-    viewport: MapViewport = .init()
+    viewport: MapViewport = .init(),
+    projection: ProjectionDefinition = .init()
   ) {
     self.camera = camera
     self.extent = extent
     self.projectionMode = projectionMode
     self.viewport = viewport
+    self.projection = projection
   }
 
   init(raw: mln_map_view) {
@@ -1529,6 +1508,7 @@ public struct MapView: Equatable, Hashable, Sendable {
     extent = LogicalExtent(raw: raw.extent)
     projectionMode = ProjectionMode(raw: raw.projection_mode)
     viewport = MapViewport(raw: raw.viewport)
+    projection = ProjectionDefinition(raw: raw.projection)
   }
 
   func nativeValue() -> mln_map_view {
@@ -1538,6 +1518,7 @@ public struct MapView: Equatable, Hashable, Sendable {
     raw.extent = extent.nativeValue()
     raw.projection_mode = projectionMode.nativeValue()
     raw.viewport = viewport.nativeValue()
+    raw.projection = projection.nativeValue()
     return raw
   }
 }
@@ -1551,26 +1532,30 @@ public struct MapView: Equatable, Hashable, Sendable {
 public struct MapViewport: Equatable, Hashable, Sendable {
   public var northOrientation: NorthOrientation
   public var constrainMode: ConstrainMode
-  public var viewportMode: ViewportMode
   public var frustumOffset: EdgeInsets
+  public var centerClampedToGround: Bool
+  public var globeFreeBearing: Bool
   public init(
     northOrientation: NorthOrientation = .init(rawValue: 0),
     constrainMode: ConstrainMode = .init(rawValue: 0),
-    viewportMode: ViewportMode = .init(rawValue: 0),
-    frustumOffset: EdgeInsets = .init()
+    frustumOffset: EdgeInsets = .init(),
+    centerClampedToGround: Bool = false,
+    globeFreeBearing: Bool = false
   ) {
     self.northOrientation = northOrientation
     self.constrainMode = constrainMode
-    self.viewportMode = viewportMode
     self.frustumOffset = frustumOffset
+    self.centerClampedToGround = centerClampedToGround
+    self.globeFreeBearing = globeFreeBearing
   }
 
   init(raw: mln_map_viewport) {
     northOrientation = NorthOrientation(rawValue: raw.north_orientation
       .rawValue)
     constrainMode = ConstrainMode(rawValue: raw.constrain_mode.rawValue)
-    viewportMode = ViewportMode(rawValue: raw.viewport_mode.rawValue)
     frustumOffset = EdgeInsets(raw: raw.frustum_offset)
+    centerClampedToGround = raw.center_clamped_to_ground
+    globeFreeBearing = raw.globe_free_bearing
   }
 
   func nativeValue() -> mln_map_viewport {
@@ -1579,8 +1564,9 @@ public struct MapViewport: Equatable, Hashable, Sendable {
       .north_orientation = mln_north_orientation(rawValue: northOrientation
         .rawValue)
     raw.constrain_mode = mln_constrain_mode(rawValue: constrainMode.rawValue)
-    raw.viewport_mode = mln_viewport_mode(rawValue: viewportMode.rawValue)
     raw.frustum_offset = frustumOffset.nativeValue()
+    raw.center_clamped_to_ground = centerClampedToGround
+    raw.globe_free_bearing = globeFreeBearing
     return raw
   }
 }
@@ -1592,18 +1578,26 @@ public struct MapViewport: Equatable, Hashable, Sendable {
 public struct MapViewportOptions: Equatable, Hashable, Sendable {
   public var northOrientation: NorthOrientation?
   public var constrainMode: ConstrainMode?
-  public var viewportMode: ViewportMode?
   public var frustumOffset: EdgeInsets?
+  /// Whether the camera's center stands on the terrain, in place of the center
+  /// altitude it's given, the style's included. On by default.
+  public var centerClampedToGround: Bool?
+  /// Whether drags and zooms on a globe turn the bearing to keep the planet's
+  /// orientation, which lets a drag carry the camera over a pole. Off by
+  /// default.
+  public var globeFreeBearing: Bool?
   public init(
     northOrientation: NorthOrientation? = nil,
     constrainMode: ConstrainMode? = nil,
-    viewportMode: ViewportMode? = nil,
-    frustumOffset: EdgeInsets? = nil
+    frustumOffset: EdgeInsets? = nil,
+    centerClampedToGround: Bool? = nil,
+    globeFreeBearing: Bool? = nil
   ) {
     self.northOrientation = northOrientation
     self.constrainMode = constrainMode
-    self.viewportMode = viewportMode
     self.frustumOffset = frustumOffset
+    self.centerClampedToGround = centerClampedToGround
+    self.globeFreeBearing = globeFreeBearing
   }
 
   init(raw: mln_map_viewport_options) {
@@ -1613,10 +1607,13 @@ public struct MapViewportOptions: Equatable, Hashable, Sendable {
     constrainMode = raw.fields & MLN_MAP_VIEWPORT_OPTION_CONSTRAIN_MODE
       .rawValue != 0 ? ConstrainMode(rawValue: raw.constrain_mode.rawValue) :
       nil
-    viewportMode = raw.fields & MLN_MAP_VIEWPORT_OPTION_VIEWPORT_MODE
-      .rawValue != 0 ? ViewportMode(rawValue: raw.viewport_mode.rawValue) : nil
     frustumOffset = raw.fields & MLN_MAP_VIEWPORT_OPTION_FRUSTUM_OFFSET
       .rawValue != 0 ? EdgeInsets(raw: raw.frustum_offset) : nil
+    centerClampedToGround = raw
+      .fields & MLN_MAP_VIEWPORT_OPTION_CENTER_CLAMPED_TO_GROUND
+      .rawValue != 0 ? raw.center_clamped_to_ground : nil
+    globeFreeBearing = raw.fields & MLN_MAP_VIEWPORT_OPTION_GLOBE_FREE_BEARING
+      .rawValue != 0 ? raw.globe_free_bearing : nil
   }
 
   func nativeValue() -> mln_map_viewport_options {
@@ -1631,225 +1628,51 @@ public struct MapViewportOptions: Equatable, Hashable, Sendable {
       raw.fields |= MLN_MAP_VIEWPORT_OPTION_CONSTRAIN_MODE.rawValue; raw
         .constrain_mode = mln_constrain_mode(rawValue: item.rawValue)
     }
-    if let item = viewportMode {
-      raw.fields |= MLN_MAP_VIEWPORT_OPTION_VIEWPORT_MODE.rawValue; raw
-        .viewport_mode = mln_viewport_mode(rawValue: item.rawValue)
-    }
     if let item = frustumOffset {
       raw.fields |= MLN_MAP_VIEWPORT_OPTION_FRUSTUM_OFFSET.rawValue; raw
         .frustum_offset = item.nativeValue()
     }
+    if let item = centerClampedToGround {
+      raw.fields |= MLN_MAP_VIEWPORT_OPTION_CENTER_CLAMPED_TO_GROUND
+        .rawValue; raw.center_clamped_to_ground = item
+    }
+    if let item = globeFreeBearing {
+      raw.fields |= MLN_MAP_VIEWPORT_OPTION_GLOBE_FREE_BEARING.rawValue; raw
+        .globe_free_bearing = item
+    }
     return raw
   }
 }
 
-/// How one part of a gesture's momentum slows from its release speed.
+/// A 4×4 matrix, by its columns: it takes a vector to `x` times the vector's x,
+/// plus `y` times its y, `z` times its z, and `w` times its w. In memory it is
+/// 16 doubles in column-major order, as OpenGL, Metal, Vulkan, and WebGPU
+/// shaders take a matrix.
 ///
-/// Speeds and distances are in the part's unit: logical pixels for pan, zoom
-/// levels for zoom, and degrees for bearing and pitch. A setting whose bit
-/// isn't set takes the part's default, which `GestureMomentum` lists.
-/// `min_speed` is finite and not negative, and every other number is finite and
-/// positive. A friction decay can serve every release, as a preset that matches
-/// a platform's scrolling. An eased glide takes its direction from the part's
-/// velocity, and its distance and duration from the caller's plan.
-///
-/// See `mln_momentum_decay` in the
+/// See `mln_mat4` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
-public struct MomentumDecay: Equatable, Hashable, Sendable {
-  public var model: MomentumDecayModel?
-  /// For `MomentumDecayModel.friction`, how long the speed takes to halve.
-  public var halfLifeMs: Double?
-  /// For `MomentumDecayModel.friction`, the speed at which it ends.
-  public var stopSpeed: Double?
-  /// Required for `MomentumDecayModel.ease`.
-  public var distance: Double?
-  /// Required for `MomentumDecayModel.ease`.
-  public var durationMs: Double?
-  /// For `MomentumDecayModel.ease`, the share of `distance` covered over the
-  /// share of `duration_ms`. Its control points are between 0 and 1, so the
-  /// glide never passes its distance. Defaults to (0, 0, 0.25, 1), the curve
-  /// that camera animations ease along by default. Android's scroll fling
-  /// follows (0.175, 0.5, 0.35, 1).
-  public var easing: UnitBezier?
-  /// A slower release starts no momentum.
-  public var minSpeed: Double?
-  /// For `MomentumDecayModel.friction`, a faster release counts as this.
-  public var maxSpeed: Double?
-  /// The farthest the part moves. A friction release that would move farther
-  /// starts slower, so it ends sooner, and a planned glide moves at most this
-  /// far over its duration.
-  public var maxDistance: Double?
+public struct Mat4: Equatable, Hashable, Sendable {
+  public var x: Vec4
+  public var y: Vec4
+  public var z: Vec4
+  public var w: Vec4
   public init(
-    model: MomentumDecayModel? = nil,
-    halfLifeMs: Double? = nil,
-    stopSpeed: Double? = nil,
-    distance: Double? = nil,
-    durationMs: Double? = nil,
-    easing: UnitBezier? = nil,
-    minSpeed: Double? = nil,
-    maxSpeed: Double? = nil,
-    maxDistance: Double? = nil
+    x: Vec4 = .init(),
+    y: Vec4 = .init(),
+    z: Vec4 = .init(),
+    w: Vec4 = .init()
   ) {
-    self.model = model
-    self.halfLifeMs = halfLifeMs
-    self.stopSpeed = stopSpeed
-    self.distance = distance
-    self.durationMs = durationMs
-    self.easing = easing
-    self.minSpeed = minSpeed
-    self.maxSpeed = maxSpeed
-    self.maxDistance = maxDistance
+    self.x = x
+    self.y = y
+    self.z = z
+    self.w = w
   }
 
-  init(raw: mln_momentum_decay) {
-    model = raw.fields & MLN_MOMENTUM_DECAY_MODEL
-      .rawValue != 0 ? MomentumDecayModel(rawValue: raw.model.rawValue) : nil
-    halfLifeMs = raw.fields & MLN_MOMENTUM_DECAY_HALF_LIFE_MS
-      .rawValue != 0 ? raw.half_life_ms : nil
-    stopSpeed = raw.fields & MLN_MOMENTUM_DECAY_STOP_SPEED.rawValue != 0 ? raw
-      .stop_speed : nil
-    distance = raw.fields & MLN_MOMENTUM_DECAY_DISTANCE.rawValue != 0 ? raw
-      .distance : nil
-    durationMs = raw.fields & MLN_MOMENTUM_DECAY_DURATION_MS.rawValue != 0 ? raw
-      .duration_ms : nil
-    easing = raw.fields & MLN_MOMENTUM_DECAY_EASING
-      .rawValue != 0 ? UnitBezier(raw: raw.easing) : nil
-    minSpeed = raw.fields & MLN_MOMENTUM_DECAY_MIN_SPEED.rawValue != 0 ? raw
-      .min_speed : nil
-    maxSpeed = raw.fields & MLN_MOMENTUM_DECAY_MAX_SPEED.rawValue != 0 ? raw
-      .max_speed : nil
-    maxDistance = raw.fields & MLN_MOMENTUM_DECAY_MAX_DISTANCE
-      .rawValue != 0 ? raw.max_distance : nil
-  }
-
-  func nativeValue() -> mln_momentum_decay {
-    var raw = mln_momentum_decay()
-    raw.fields = 0
-    if let item = model {
-      raw.fields |= MLN_MOMENTUM_DECAY_MODEL.rawValue; raw
-        .model = mln_momentum_decay_model(rawValue: item.rawValue)
-    }
-    if let item = halfLifeMs {
-      raw.fields |= MLN_MOMENTUM_DECAY_HALF_LIFE_MS.rawValue; raw
-        .half_life_ms = item
-    }
-    if let item = stopSpeed {
-      raw.fields |= MLN_MOMENTUM_DECAY_STOP_SPEED.rawValue; raw
-        .stop_speed = item
-    }
-    if let item = distance {
-      raw.fields |= MLN_MOMENTUM_DECAY_DISTANCE.rawValue; raw.distance = item
-    }
-    if let item = durationMs {
-      raw.fields |= MLN_MOMENTUM_DECAY_DURATION_MS.rawValue; raw
-        .duration_ms = item
-    }
-    if let item = easing {
-      raw.fields |= MLN_MOMENTUM_DECAY_EASING.rawValue; raw.easing = item
-        .nativeValue()
-    }
-    if let item = minSpeed {
-      raw.fields |= MLN_MOMENTUM_DECAY_MIN_SPEED.rawValue; raw.min_speed = item
-    }
-    if let item = maxSpeed {
-      raw.fields |= MLN_MOMENTUM_DECAY_MAX_SPEED.rawValue; raw.max_speed = item
-    }
-    if let item = maxDistance {
-      raw.fields |= MLN_MOMENTUM_DECAY_MAX_DISTANCE.rawValue; raw
-        .max_distance = item
-    }
-    return raw
-  }
-}
-
-/// How a part of a gesture's momentum slows from its release speed.
-///
-/// See `mln_momentum_decay_model` in the
-/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
-public struct MomentumDecayModel: RawRepresentable, CustomStringConvertible,
-  NativeOpenValue, Equatable, Hashable, Sendable
-{
-  public let rawValue: UInt32
-  public init(rawValue: UInt32) {
-    self.rawValue = rawValue
-  }
-
-  /// The speed halves every `half_life_ms`, until it drops to `stop_speed`.
-  /// UIScrollView's normal deceleration is a half-life of 346 ms, and its fast
-  /// deceleration 69 ms.
-  public static let friction: MomentumDecayModel = .init(rawValue: 0)
-  /// The part eases `distance` over `duration_ms`, along `easing`, as a camera
-  /// animation does. The caller plans the glide, for example from the
-  /// platform's own fling physics, such as Android's OverScroller.
-  public static let ease: MomentumDecayModel = .init(rawValue: 1)
-  public var description: String {
-    switch rawValue {
-    case 0: return "friction"
-    case 1: return "ease"
-    default: return "MomentumDecayModel(\(rawValue))"
-    }
-  }
-}
-
-/// Where a part settles after a gesture that changed it.
-///
-/// The targets are every `spacing` from `offset`, in the part's unit. Bearing
-/// targets wrap around the circle. Once the part's glide ends, or right away
-/// when it doesn't move, the part eases to the nearest target if it is within
-/// `tolerance` of it, and otherwise stays where it is. A setting whose bit
-/// isn't set takes the part's default, which `GestureMomentum` lists.
-///
-/// See `mln_momentum_snap` in the
-/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
-public struct MomentumSnap: Equatable, Hashable, Sendable {
-  /// Positive.
-  public var spacing: Double?
-  /// Defaults to 0.
-  public var offset: Double?
-  /// Not negative.
-  public var tolerance: Double?
-  /// Zero settles without easing. Defaults to 300.
-  public var durationMs: Double?
-  public init(
-    spacing: Double? = nil,
-    offset: Double? = nil,
-    tolerance: Double? = nil,
-    durationMs: Double? = nil
-  ) {
-    self.spacing = spacing
-    self.offset = offset
-    self.tolerance = tolerance
-    self.durationMs = durationMs
-  }
-
-  init(raw: mln_momentum_snap) {
-    spacing = raw.fields & MLN_MOMENTUM_SNAP_SPACING.rawValue != 0 ? raw
-      .spacing : nil
-    offset = raw.fields & MLN_MOMENTUM_SNAP_OFFSET.rawValue != 0 ? raw
-      .offset : nil
-    tolerance = raw.fields & MLN_MOMENTUM_SNAP_TOLERANCE.rawValue != 0 ? raw
-      .tolerance : nil
-    durationMs = raw.fields & MLN_MOMENTUM_SNAP_DURATION_MS.rawValue != 0 ? raw
-      .duration_ms : nil
-  }
-
-  func nativeValue() -> mln_momentum_snap {
-    var raw = mln_momentum_snap()
-    raw.fields = 0
-    if let item = spacing {
-      raw.fields |= MLN_MOMENTUM_SNAP_SPACING.rawValue; raw.spacing = item
-    }
-    if let item = offset {
-      raw.fields |= MLN_MOMENTUM_SNAP_OFFSET.rawValue; raw.offset = item
-    }
-    if let item = tolerance {
-      raw.fields |= MLN_MOMENTUM_SNAP_TOLERANCE.rawValue; raw.tolerance = item
-    }
-    if let item = durationMs {
-      raw.fields |= MLN_MOMENTUM_SNAP_DURATION_MS.rawValue; raw
-        .duration_ms = item
-    }
-    return raw
+  init(raw: mln_mat4) {
+    x = Vec4(raw: raw.x)
+    y = Vec4(raw: raw.y)
+    z = Vec4(raw: raw.z)
+    w = Vec4(raw: raw.w)
   }
 }
 
@@ -1996,6 +1819,48 @@ public enum OfflineRegionDefinition: Equatable, Hashable, Sendable {
   }
 }
 
+/// How long the resources that an offline region holds stay usable.
+///
+/// See `mln_offline_region_expiry` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct OfflineRegionExpiry: Equatable, Hashable, Sendable {
+  /// When the first of the region's resources goes stale, which may have
+  /// passed. Maps show a stale resource while they check it with the server,
+  /// unless it must be checked first, and the region's download refreshes it.
+  /// Without it, no resource ever goes stale.
+  public var staleAfterUnixMs: Int64?
+  /// When the first of the region's resources that the server requires checking
+  /// once stale stops being usable without the server, which may have passed.
+  /// Refresh the region before then to keep all of it usable offline. Without
+  /// it, every resource stays usable offline.
+  public var usableOfflineUntilUnixMs: Int64?
+  /// The resources that are stale now, tiles included.
+  public var staleResourceCount: UInt64
+  /// The stale resources that maps can't use now without the server.
+  public var unusableResourceCount: UInt64
+  public init(
+    staleAfterUnixMs: Int64? = nil,
+    usableOfflineUntilUnixMs: Int64? = nil,
+    staleResourceCount: UInt64 = 0,
+    unusableResourceCount: UInt64 = 0
+  ) {
+    self.staleAfterUnixMs = staleAfterUnixMs
+    self.usableOfflineUntilUnixMs = usableOfflineUntilUnixMs
+    self.staleResourceCount = staleResourceCount
+    self.unusableResourceCount = unusableResourceCount
+  }
+
+  init(raw: mln_offline_region_expiry) {
+    staleAfterUnixMs = raw.fields & MLN_OFFLINE_REGION_EXPIRY_STALE_AFTER
+      .rawValue != 0 ? raw.stale_after_unix_ms : nil
+    usableOfflineUntilUnixMs = raw
+      .fields & MLN_OFFLINE_REGION_EXPIRY_USABLE_OFFLINE_UNTIL
+      .rawValue != 0 ? raw.usable_offline_until_unix_ms : nil
+    staleResourceCount = raw.stale_resource_count
+    unusableResourceCount = raw.unusable_resource_count
+  }
+}
+
 /// An offline region in the runtime's cache file.
 ///
 /// See `mln_offline_region_info` in the
@@ -2090,38 +1955,6 @@ public struct OfflineTilePyramidRegionDefinition: Equatable, Hashable,
   }
 }
 
-/// How a gesture's pan keeps moving the map's content after release.
-///
-/// See `mln_pan_momentum` in the
-/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
-public struct PanMomentum: Equatable, Hashable, Sendable {
-  /// How fast the map's content moved on the screen at release, in logical
-  /// pixels per second. The pan moves only when this is set.
-  public var velocity: ScreenPoint?
-  public var decay: MomentumDecay
-  public init(velocity: ScreenPoint? = nil, decay: MomentumDecay = .init()) {
-    self.velocity = velocity
-    self.decay = decay
-  }
-
-  init(raw: mln_pan_momentum) {
-    velocity = raw.fields & MLN_PAN_MOMENTUM_VELOCITY
-      .rawValue != 0 ? ScreenPoint(raw: raw.velocity) : nil
-    decay = MomentumDecay(raw: raw.decay)
-  }
-
-  func nativeValue() -> mln_pan_momentum {
-    var raw = mln_pan_momentum()
-    raw.fields = 0
-    if let item = velocity {
-      raw.fields |= MLN_PAN_MOMENTUM_VELOCITY.rawValue; raw.velocity = item
-        .nativeValue()
-    }
-    raw.decay = decay.nativeValue()
-    return raw
-  }
-}
-
 /// A point in the Web Mercator projection, in meters.
 ///
 /// See `mln_projected_meters` in the
@@ -2143,6 +1976,43 @@ public struct ProjectedMeters: Equatable, Hashable, Sendable {
     var raw = mln_projected_meters()
     raw.northing = northing
     raw.easting = easting
+    return raw
+  }
+}
+
+/// A style's projection at one zoom: `from` turning into `to`.
+///
+/// A zeroed definition is Mercator.
+///
+/// See `mln_projection_definition` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct ProjectionDefinition: Equatable, Hashable, Sendable {
+  public var from: ProjectionType
+  public var to: ProjectionType
+  /// How far `from` has turned into `to`, from 0 to 1. Ignored when `from`
+  /// equals `to`. A value outside that range holds at the nearer end.
+  public var transition: Double
+  public init(
+    from: ProjectionType = .init(rawValue: 0),
+    to: ProjectionType = .init(rawValue: 0),
+    transition: Double = 0
+  ) {
+    self.from = from
+    self.to = to
+    self.transition = transition
+  }
+
+  init(raw: mln_projection_definition) {
+    from = ProjectionType(rawValue: raw.from.rawValue)
+    to = ProjectionType(rawValue: raw.to.rawValue)
+    transition = raw.transition
+  }
+
+  func nativeValue() -> mln_projection_definition {
+    var raw = mln_projection_definition()
+    raw.from = mln_projection_type(rawValue: from.rawValue)
+    raw.to = mln_projection_type(rawValue: to.rawValue)
+    raw.transition = transition
     return raw
   }
 }
@@ -2226,6 +2096,35 @@ public struct ProjectionModeOptions: Equatable, Hashable, Sendable {
   }
 }
 
+/// A projection that a style's
+/// \[projection\](https://maplibre.org/maplibre-style-spec/projection/) names.
+///
+/// See `mln_projection_type` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct ProjectionType: RawRepresentable, CustomStringConvertible,
+  NativeOpenValue, Equatable, Hashable, Sendable
+{
+  public let rawValue: UInt32
+  public init(rawValue: UInt32) {
+    self.rawValue = rawValue
+  }
+
+  public static let mercator: ProjectionType = .init(rawValue: 0)
+  /// Draws the map as a globe.
+  public static let verticalPerspective: ProjectionType = .init(rawValue: 1)
+  /// Draws the map as a globe at low zooms, and hands over to Mercator between
+  /// zoom 11 and 12.
+  public static let globe: ProjectionType = .init(rawValue: 2)
+  public var description: String {
+    switch rawValue {
+    case 0: return "mercator"
+    case 1: return "verticalPerspective"
+    case 2: return "globe"
+    default: return "ProjectionType(\(rawValue))"
+    }
+  }
+}
+
 /// A rotation, as a quaternion.
 ///
 /// See `mln_quaternion` in the
@@ -2281,6 +2180,31 @@ public struct ScreenPoint: Equatable, Hashable, Sendable {
     raw.x = x
     raw.y = y
     return raw
+  }
+}
+
+/// How far the skirts that hide the cracks between terrain tiles reach down.
+///
+/// See `mln_terrain_skirt_length` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
+public struct TerrainSkirtLength: RawRepresentable, CustomStringConvertible,
+  NativeOpenValue, Equatable, Hashable, Sendable
+{
+  public let rawValue: UInt32
+  public init(rawValue: UInt32) {
+    self.rawValue = rawValue
+  }
+
+  /// Far enough to hide the cracks.
+  public static let auto: TerrainSkirtLength = .init(rawValue: 0)
+  /// No skirts, so they don't show through translucent layers over the terrain.
+  public static let none: TerrainSkirtLength = .init(rawValue: 1)
+  public var description: String {
+    switch rawValue {
+    case 0: return "auto"
+    case 1: return "none"
+    default: return "TerrainSkirtLength(\(rawValue))"
+    }
   }
 }
 
@@ -2374,26 +2298,26 @@ public struct Vec3: Equatable, Hashable, Sendable {
   }
 }
 
-/// The vertical direction of the image that the map renders.
+/// A vector in four dimensions, such as a point in homogeneous coordinates.
 ///
-/// See `mln_viewport_mode` in the
+/// See `mln_vec4` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/map_8h.html).
-public struct ViewportMode: RawRepresentable, CustomStringConvertible,
-  NativeOpenValue, Equatable, Hashable, Sendable
-{
-  public let rawValue: UInt32
-  public init(rawValue: UInt32) {
-    self.rawValue = rawValue
+public struct Vec4: Equatable, Hashable, Sendable {
+  public var x: Double
+  public var y: Double
+  public var z: Double
+  public var w: Double
+  public init(x: Double = 0, y: Double = 0, z: Double = 0, w: Double = 0) {
+    self.x = x
+    self.y = y
+    self.z = z
+    self.w = w
   }
 
-  public static let `default`: ViewportMode = .init(rawValue: 0)
-  /// Renders the image upside down.
-  public static let flippedY: ViewportMode = .init(rawValue: 1)
-  public var description: String {
-    switch rawValue {
-    case 0: return "default"
-    case 1: return "flippedY"
-    default: return "ViewportMode(\(rawValue))"
-    }
+  init(raw: mln_vec4) {
+    x = raw.x
+    y = raw.y
+    z = raw.z
+    w = raw.w
   }
 }

@@ -387,6 +387,128 @@
         "sha256": "f62e471be7e4f671e5c6071b3b58e2018e3f122acd1be2bdb5ca5aed677b68d7",
         "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-windows-x64-wgl.tar.gz"
       }
+    },
+    "0.202612.0": {
+      "android-arm": {
+        "sha256": "01a53740cfc8ca5c0622c8d06d4d81a165db3c622bd276c2596083adc2fb4522",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-android-arm.tar.gz"
+      },
+      "android-arm64": {
+        "sha256": "4725fc8b545c70005a73813060cc23b1335fc23513c3480fd3e716e43365192f",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-android-arm64.tar.gz"
+      },
+      "android-x64": {
+        "sha256": "cfd9dc537666b5daa39cae1ebd5e4a8fa0c2157bc0fdc0ffde301d85b13e975b",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-android-x64.tar.gz"
+      },
+      "android-x86": {
+        "sha256": "4452978dcdff95445fa7848cda729c60a129e021984cd14b4950c33b0fb26be9",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-android-x86.tar.gz"
+      },
+      "freebsd-x64": {
+        "sha256": "b7d0aafa58ca8efb944f71009cf4b2567924c9c93ebcc39872e4f8cad11cf914",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-freebsd-x64.tar.gz"
+      },
+      "ios-arm64": {
+        "sha256": "57e033ed9f20f0aef88f04c0ae314653623447d239b0e6ef586146baa6d871ec",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-ios-arm64.tar.gz"
+      },
+      "ios-maccatalyst-arm64": {
+        "sha256": "e0e50a2cbeb8417181d12634ae59b71da6a44cd5c180d1e4a35cf59a65c41023",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-ios-maccatalyst-arm64.tar.gz"
+      },
+      "ios-simulator-arm64": {
+        "sha256": "4274f21320cb6e42cfd1d44f6e16ea7e88ea7ed05ccd81a44b9567300d2fe4d0",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-ios-simulator-arm64.tar.gz"
+      },
+      "linux-gnu-arm64": {
+        "sha256": "ff1ad661c8286f973da6deaea9b1f0f568a8a954d578cb4f8dbcb43d40878f3b",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-gnu-arm64.tar.gz"
+      },
+      "linux-gnu-loongarch64": {
+        "sha256": "690d9966cc5ebd953485a4679b63a5ec4a70297885cfbe49b5a75abd459abe7f",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-gnu-loongarch64.tar.gz"
+      },
+      "linux-gnu-riscv64": {
+        "sha256": "31b9dd94f4a40392e417b69ba884b63376679be425ad2565210434bb8ba99af2",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-gnu-riscv64.tar.gz"
+      },
+      "linux-gnu-x64": {
+        "sha256": "b57f4a852bb038bff423785808ba58487d3e0e14157d0564d100a3489a7d5125",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-gnu-x64.tar.gz"
+      },
+      "linux-musl-arm64": {
+        "sha256": "4143c260302c9a9b9372461bd183a9b39d231648a40704b0eb15a92712057833",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-musl-arm64.tar.gz"
+      },
+      "linux-musl-loongarch64": {
+        "sha256": "c7926eaf215628ca3dcc124555effb6e797cac9282551616d27989fc1582b9f9",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-musl-loongarch64.tar.gz"
+      },
+      "linux-musl-riscv64": {
+        "sha256": "8694ab06a6febf6b94fe0498c51ec7c279b2de8df395b721164bf26d4fdf6d2d",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-musl-riscv64.tar.gz"
+      },
+      "linux-musl-x64": {
+        "sha256": "07597bac5de2790520b8e9f113e65ee4dd2badd310d51365d50e0ebd0219894a",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-musl-x64.tar.gz"
+      },
+      "macos-arm64": {
+        "sha256": "7c726bac445f4378f97229f40b4f3c2844006f591d2048681734530120be554c",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-macos-arm64.tar.gz"
+      },
+      "macos-x64": {
+        "sha256": "3050aa6f9b6c6c0703dc17e41a4161f140af47f59189de76bc3c10f49f4e5b17",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-macos-x64.tar.gz"
+      },
+      "mingw-arm64": {
+        "sha256": "59d9bc766652b3429902a8f1b8eca0e65dc70f35d8c84a56e8321297ff281297",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-mingw-arm64.tar.gz"
+      },
+      "mingw-x64": {
+        "sha256": "319c938bdee66c0f5f49ed176187b36ee1c3602b34ee67b7b4026df3f1a878cd",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-mingw-x64.tar.gz"
+      },
+      "ohos-arm64": {
+        "sha256": "ddeaa4759a8af973008e92be6d82c9594053b5479db55c48917d9bb4ca462b80",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-ohos-arm64.tar.gz"
+      },
+      "ohos-x64": {
+        "sha256": "ccda764d0422300e0b08f7cfe6b44c0a84d4610830bd3421f2924bf2ff0c3487",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-ohos-x64.tar.gz"
+      },
+      "tvos-arm64": {
+        "sha256": "487743d7a3c40e47ba8519371b5da103113bf239472ef8642a6d78ed16f219ab",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-tvos-arm64.tar.gz"
+      },
+      "tvos-simulator-arm64": {
+        "sha256": "673cf655a3b9ca0412d3b1ba17b0dc3c32036f3831c605539af058db765a44fe",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-tvos-simulator-arm64.tar.gz"
+      },
+      "visionos-arm64": {
+        "sha256": "6679b5dd212847aa61b4cc793bf8db1ba70dd9293a615a41b025cac71273ccea",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-visionos-arm64.tar.gz"
+      },
+      "visionos-simulator-arm64": {
+        "sha256": "5aa389098ecf46f6a85c4922708ca605467d849bdb9cb0af90f711c5d1fd0653",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-visionos-simulator-arm64.tar.gz"
+      },
+      "web-wasm32-webgl": {
+        "sha256": "0a2961e39c66f8291e7e25a63209d3a558b7ed447a07403228d37a9dbf08493c",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-web-wasm32-webgl.tar.gz"
+      },
+      "web-wasm32-webgpu": {
+        "sha256": "273b3d815017746d576680c44a7f2eded2b8595857940cd7deac229b9eba59d9",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-web-wasm32-webgpu.tar.gz"
+      },
+      "windows-arm64": {
+        "sha256": "d0f7937c0b031cfb78ef87a9fbbca2b47161a086476dbeae7baae2b0f5f9335c",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-windows-arm64.tar.gz"
+      },
+      "windows-x64": {
+        "sha256": "b12f6eb1570cee75e78564cb7a4fa08fa6fc04c6227e804fc2174e38a7ef32bd",
+        "url": "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-windows-x64.tar.gz"
+      }
     }
   }
 }

@@ -1,19 +1,8 @@
 {
   "name": "maplibre-native-c",
-  "version": "0.202611.0",
+  "version": "0.202612.0",
   "description": "MapLibre Native C API (prebuilt release)",
   "homepage": "https://maplibre.org/maplibre-native-ffi/",
   "license": "BSD-2-Clause",
-  "supports": "(linux & (x64 | arm64)) | (osx & (x64 | arm64)) | (windows & !mingw & !uwp & (x64 | arm64)) | (freebsd & x64) | (android & (arm | arm64 | x86 | x64))",
-  "features": {
-    "opengl": {
-      "description": "OpenGL (EGL, or WGL on Windows)"
-    },
-    "metal": {
-      "description": "Metal (macOS)"
-    },
-    "vulkan": {
-      "description": "Vulkan"
-    }
-  }
+  "supports": "(linux & (x64 | arm64)) | (osx & (x64 | arm64)) | (windows & !mingw & !uwp & (x64 | arm64)) | (freebsd & x64) | (android & (arm | arm64 | x86 | x64))"
 }

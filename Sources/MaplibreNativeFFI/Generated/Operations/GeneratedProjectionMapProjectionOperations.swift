@@ -4,24 +4,6 @@ internal import MaplibreNativeC
 import Foundation
 
 public extension MapProjectionHandle {
-  /// Creates a projection that converts coordinates for one view of a map.
-  ///
-  /// Create it from the `view` of an `MapSnapshot` or an `RenderFrameResult`.
-  /// The projection doesn't follow the map, so create a new one after the map's
-  /// camera or size changes.
-  ///
-  /// See `mln_map_projection_create` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/projection_8h.html).
-  static func create(view bindingArg0: MapView) throws -> MapProjectionHandle {
-    var value0: mln_map_projection = 0
-    return try MaplibreNativeFFI
-      .nativeInvoke { _, arena, diagnostic in mln_map_projection_create(
-        arena.store(bindingArg0.nativeValue()),
-        &value0,
-        diagnostic
-      ) } result: { try MapProjectionHandle(adopting: value0) }
-  }
-
   /// Reads the projection's camera.
   ///
   /// See `mln_map_projection_get_camera` in the
@@ -36,6 +18,46 @@ public extension MapProjectionHandle {
         diagnostic
       )
     } result: { MapProjectionCameraResult(raw: value0) }
+  }
+
+  /// Reads the height of the terrain that the map drew at a coordinate.
+  ///
+  /// See `mln_map_projection_get_terrain_elevation` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/projection_8h.html).
+  func getTerrainElevation(coordinate bindingArg0: LatLng) throws
+    -> MapProjectionTerrainElevationResult
+  {
+    var value0 = mln_map_projection_terrain_elevation_result()
+    value0
+      .size = UInt32(MemoryLayout<mln_map_projection_terrain_elevation_result>
+        .size)
+    return try nativeInvoke { raw, _, diagnostic in
+      mln_map_projection_get_terrain_elevation(
+        raw,
+        bindingArg0.nativeValue(),
+        &value0,
+        diagnostic
+      )
+    } result: { MapProjectionTerrainElevationResult(raw: value0) }
+  }
+
+  /// Reports whether the globe hides a coordinate from the camera.
+  ///
+  /// Mercator hides nothing, so this reports false unless the view's style
+  /// projection draws a globe.
+  ///
+  /// See `mln_map_projection_is_location_occluded` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/projection_8h.html).
+  func isLocationOccluded(coordinate bindingArg0: LatLng) throws -> Bool {
+    var value0 = false
+    return try nativeInvoke { raw, _, diagnostic in
+      mln_map_projection_is_location_occluded(
+        raw,
+        bindingArg0.nativeValue(),
+        &value0,
+        diagnostic
+      )
+    } result: { value0 }
   }
 
   /// Finds the coordinate at a screen point.
@@ -126,6 +148,12 @@ public extension MapProjectionHandle {
   ///
   /// The result ignores the camera's pitch.
   ///
+  /// When the map's style projection is a registered one, such as `identity`, a
+  /// pixel can cover more meters in one direction than in another. The result
+  /// is then the meters that a pixel covers from left to right on the screen,
+  /// at `latitude` on the longitude of the camera's center, which a scale bar
+  /// or an accuracy circle there measures with.
+  ///
   /// See `mln_map_projection_meters_per_pixel_at_latitude` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/projection_8h.html).
   func metersPerPixelAtLatitude(_ bindingArg0: Double) throws -> Double {
@@ -142,7 +170,10 @@ public extension MapProjectionHandle {
 
   /// Finds the screen point of a coordinate.
   ///
-  /// The point is in the copy of the world nearest the camera's center.
+  /// The point is in the copy of the world nearest the camera's center. On a
+  /// globe, a coordinate on the far side also gets a point;
+  /// `MapProjectionHandle.isLocationOccluded()` says whether the globe hides
+  /// it.
   ///
   /// See `mln_map_projection_pixel_for_lat_lng` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/projection_8h.html).
@@ -191,7 +222,8 @@ public extension MapProjectionHandle {
 
   /// Moves the projection's camera, without changing the map.
   ///
-  /// Camera fields that `camera` doesn't set keep their values.
+  /// Camera fields that `camera` doesn't set keep their values. The style
+  /// projection stays as the view had it, even at another zoom.
   ///
   /// See `mln_map_projection_set_camera` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/projection_8h.html).

@@ -31,6 +31,48 @@ public extension MapHandle {
     }
   }
 
+  /// Adds a layer that draws with your own GPU commands, through `host`.
+  ///
+  /// The layer goes below the layer named `beforeLayerId`, or above every layer
+  /// when `beforeLayerId` is empty. Its type is `custom`, and it takes the
+  /// `visibility`, `minzoom`, and `maxzoom` properties, but no paint
+  /// properties. `MapHandle.removeStyleLayer()` removes it.
+  ///
+  /// Runs on the thread that runs the session's graphics work: a library
+  /// thread, or yours with `RenderDriverKind.callerGraphicsThread`. It can't
+  /// call the library.
+  ///
+  /// Runs on the thread that runs the session's graphics work, as
+  /// `CustomLayerPrerenderCallback` says. It can't call the library.
+  ///
+  /// See `mln_map_add_custom_layer` in the
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
+  ///
+  /// Errors:
+  ///
+  /// - `Status.notFound` when the style has no layer named `beforeLayerId`.
+  /// - `Status.alreadyExists` when the style already has a layer named
+  ///   `layerId`.
+  /// - `Status.invalidState` while the style isn't loaded, as
+  ///   `MapHandle.setStyleUrl()` describes.
+  @discardableResult
+  func addCustomLayer(
+    _ bindingArg0: String,
+    beforeLayerId bindingArg1: String? = nil,
+    host bindingArg2: CustomLayerHost
+  ) async throws -> CommandCompletion {
+    try await nativeCommand { raw, arena, completion, diagnostic in
+      try mln_map_add_custom_layer(
+        raw,
+        arena.view(bindingArg0),
+        bindingArg1.map { arena.view($0) } ?? mln_buffer_view(),
+        arena.store(bindingArg2.nativeValue(arena: arena)),
+        completion,
+        diagnostic
+      )
+    }
+  }
+
   /// Adds a source whose vector tiles come from callbacks.
   ///
   /// See `mln_map_add_custom_vector_source` in the
@@ -309,7 +351,7 @@ public extension MapHandle {
   /// Reads a property of a layer in the map's style.
   ///
   /// The value can differ in form from the value that was set: a color set as
-  /// `"#ff0000"` reads back as `["rgba", 255, 0, 0, 1]`.
+  /// `"#ff0000"` reads back as `"rgba(255,0,0,1)"`.
   ///
   /// Completes with no value when the layer doesn't set the property.
   ///
@@ -341,16 +383,24 @@ public extension MapHandle {
     }
   }
 
-  /// Reads a property of the light of the map's style.
+  /// Reads a \[root property\](https://maplibre.org/maplibre-style-spec/root/)
+  /// of the map's style.
   ///
   /// The value can differ in form from the value that was set: a color set as
-  /// `"#ff0000"` reads back as `["rgba", 255, 0, 0, 1]`.
+  /// `"#ff0000"` reads back as `"rgba(255,0,0,1)"`.
   ///
-  /// Completes with no value when the light doesn't set the property.
+  /// Completes with no value when neither the style nor the library sets the
+  /// property. The library can give a property a value of its own, such as a
+  /// default `transition`.
   ///
-  /// See `mln_map_get_style_light_property` in the
+  /// See `mln_map_get_style_root_property` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
-  func getStyleLightProperty(_ bindingArg0: String) async throws -> String? {
+  ///
+  /// Errors:
+  ///
+  /// - `Status.invalidArgument` when `propertyName` isn't a root property, or
+  ///   is `sources` or `layers`.
+  func getStyleRootProperty(_ bindingArg0: String) async throws -> String? {
     try await nativeStart(convert: { result in
       if result.pointee
         .value_count == 0
@@ -359,7 +409,7 @@ public extension MapHandle {
       }; return try NativeCompletion
         .string(result)
     }) { raw, arena, completion, diagnostic in
-      mln_map_get_style_light_property(
+      mln_map_get_style_root_property(
         raw,
         arena.view(bindingArg0),
         completion,
@@ -1018,10 +1068,10 @@ public extension MapHandle {
   /// Sets a property of a layer in the map's style.
   ///
   /// `propertyName` is one of the layer's layout or paint
-  /// \[properties\](https://maplibre.org/maplibre-style-spec/layers/), or
-  /// `filter`, `minzoom`, `maxzoom`, `source`, or `source-layer`. A null
-  /// `value` resets any of these but `source` and `source-layer` to its
-  /// default.
+  /// \[properties\](https://maplibre.org/maplibre-style-spec/layers/),
+  /// `filter`, `minzoom`, `maxzoom`, `source`, or `source-layer`, or an
+  /// extension's member, named `<namespace>:<name>`. A null `value` resets any
+  /// of these but `source` and `source-layer` to its default.
   ///
   /// See `mln_map_set_style_layer_property` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
@@ -1049,46 +1099,33 @@ public extension MapHandle {
     }
   }
 
-  /// Replaces the \[light\](https://maplibre.org/maplibre-style-spec/light/) of
-  /// the map's style.
+  /// Sets a \[root property\](https://maplibre.org/maplibre-style-spec/root/)
+  /// of the map's style, such as `light`, `sky`, `projection`, or `terrain`,
+  /// without reloading the style.
   ///
-  /// See `mln_map_set_style_light_json` in the
+  /// `propertyName` is a root property other than `sources` and `layers`, which
+  /// the source and layer calls change, or an extension's member, named
+  /// `<namespace>:<name>`. A null `value` resets the property to its default,
+  /// as if the style didn't set it.
+  ///
+  /// See `mln_map_set_style_root_property` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
   ///
   /// Errors:
   ///
+  /// - `Status.invalidArgument` when `propertyName` isn't a root property, is
+  ///   `sources` or `layers`, or when `value` isn't a valid value for it.
+  /// - `Status.unsupported` when the library can't change the property while
+  ///   the style is loaded. Load a style that sets it instead.
   /// - `Status.invalidState` while the style isn't loaded, as
   ///   `MapHandle.setStyleUrl()` describes.
   @discardableResult
-  func setStyleLightJson(_ bindingArg0: String) async throws
-    -> CommandCompletion
-  {
-    try await nativeCommand { raw, arena, completion, diagnostic in
-      mln_map_set_style_light_json(
-        raw,
-        arena.view(bindingArg0),
-        completion,
-        diagnostic
-      )
-    }
-  }
-
-  /// Sets a property of the light of the map's style.
-  ///
-  /// See `mln_map_set_style_light_property` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/style_8h.html).
-  ///
-  /// Errors:
-  ///
-  /// - `Status.invalidState` while the style isn't loaded, as
-  ///   `MapHandle.setStyleUrl()` describes.
-  @discardableResult
-  func setStyleLightProperty(
+  func setStyleRootProperty(
     _ bindingArg0: String,
     value bindingArg1: String
   ) async throws -> CommandCompletion {
     try await nativeCommand { raw, arena, completion, diagnostic in
-      mln_map_set_style_light_property(
+      mln_map_set_style_root_property(
         raw,
         arena.view(bindingArg0),
         arena.view(bindingArg1),
@@ -1168,6 +1205,22 @@ public extension MapHandleDiscarding {
           diagnostic
         )
       }
+  }
+
+  func addCustomLayer(
+    _ bindingArg0: String,
+    beforeLayerId bindingArg1: String? = nil,
+    host bindingArg2: CustomLayerHost
+  ) throws {
+    try owner
+      .nativeInvoke { raw, arena, diagnostic in try mln_map_add_custom_layer(
+        raw,
+        arena.view(bindingArg0),
+        bindingArg1.map { arena.view($0) } ?? mln_buffer_view(),
+        arena.store(bindingArg2.nativeValue(arena: arena)),
+        nil,
+        diagnostic
+      ) }
   }
 
   func addCustomVectorSource(
@@ -1572,30 +1625,18 @@ public extension MapHandleDiscarding {
       }
   }
 
-  func setStyleLightJson(_ bindingArg0: String) throws {
-    try owner
-      .nativeInvoke { raw, arena, diagnostic in mln_map_set_style_light_json(
-        raw,
-        arena.view(bindingArg0),
-        nil,
-        diagnostic
-      ) }
-  }
-
-  func setStyleLightProperty(
+  func setStyleRootProperty(
     _ bindingArg0: String,
     value bindingArg1: String
   ) throws {
     try owner
-      .nativeInvoke { raw, arena, diagnostic in
-        mln_map_set_style_light_property(
-          raw,
-          arena.view(bindingArg0),
-          arena.view(bindingArg1),
-          nil,
-          diagnostic
-        )
-      }
+      .nativeInvoke { raw, arena, diagnostic in mln_map_set_style_root_property(
+        raw,
+        arena.view(bindingArg0),
+        arena.view(bindingArg1),
+        nil,
+        diagnostic
+      ) }
   }
 
   func setStyleSourceVolatile(

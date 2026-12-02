@@ -1,7 +1,9 @@
-Select exactly one feature: opengl, metal, or vulkan. Available archives cover
-Linux (glibc), macOS, Windows, FreeBSD x64, and Android. An unsupported
-platform, architecture, or renderer combination fails during installation.
-Both shared and static targets use the release's Release binaries:
+Available archives cover Linux (glibc), macOS, Windows, FreeBSD x64, and
+Android, each with every render backend of its platform: Vulkan and OpenGL
+(EGL) on Linux, FreeBSD, and Android, Vulkan, D3D12, and OpenGL (WGL) on
+Windows, and Metal on macOS. An
+unsupported platform or architecture fails during installation. Both shared and
+static targets use the release's Release binaries:
 
     find_package(maplibre-native-c CONFIG REQUIRED)
     target_link_libraries(app PRIVATE maplibre-native-c::maplibre-native-c)

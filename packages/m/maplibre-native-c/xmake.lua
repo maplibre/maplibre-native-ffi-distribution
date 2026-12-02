@@ -4,11 +4,6 @@ package("maplibre-native-c")
     set_license("BSD-2-Clause")
     set_kind("library")
 
-    add_configs("backend", {
-        description = "Render backend (defaults to the platform's backend)",
-        default = "default", type = "string",
-        values = {"default", "egl", "vulkan", "wgl", "metal", "webgl", "webgpu"}
-    })
     add_configs("libc", {
         description = "Linux C library", default = "gnu", type = "string",
         values = {"gnu", "musl"}
@@ -18,114 +13,72 @@ package("maplibre-native-c")
         default = not is_plat("wasm"), type = "boolean", readonly = true
     })
 
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-android-arm-egl.tar.gz", {alias = "android-arm-egl"})
-    add_versions("android-arm-egl:0.202611.0", "cff8a42bcdb17175f61f359bbb9be35f4d5dee8889c8a08d7272b4f49871b35e")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-android-arm-vulkan.tar.gz", {alias = "android-arm-vulkan"})
-    add_versions("android-arm-vulkan:0.202611.0", "5e79fceaa46d323e4ad3a57925391d4da159f7f4378b03185ae78aaf26cc5038")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-android-arm64-egl.tar.gz", {alias = "android-arm64-egl"})
-    add_versions("android-arm64-egl:0.202611.0", "08306a064c84f24eba6c4a4115ab6186124488909340ac089369c1771f2b50f0")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-android-arm64-vulkan.tar.gz", {alias = "android-arm64-vulkan"})
-    add_versions("android-arm64-vulkan:0.202611.0", "df677355a20956d0c9c68c822212a0e6cec0bf9a2dd4eea6495962787b95c2d6")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-android-x64-egl.tar.gz", {alias = "android-x64-egl"})
-    add_versions("android-x64-egl:0.202611.0", "5bcaf3994219e4845cdecc33acb528c526212d6e5a3a405329f731c856a5dcdd")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-android-x64-vulkan.tar.gz", {alias = "android-x64-vulkan"})
-    add_versions("android-x64-vulkan:0.202611.0", "f76c0bfa72d2a9de59ba51794bc69e7bb654564339631aceea2f5f15665a1721")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-android-x86-egl.tar.gz", {alias = "android-x86-egl"})
-    add_versions("android-x86-egl:0.202611.0", "b9d06c95a1bf6bede4fd0f602535647dec6455010d19812e2f316d18355967dd")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-android-x86-vulkan.tar.gz", {alias = "android-x86-vulkan"})
-    add_versions("android-x86-vulkan:0.202611.0", "d200245ce8fea7b0466d2b8965fa5b5a6fdfbdc5a0c98646b3a566c9765cc3e7")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-emscripten-wasm32-webgl.tar.gz", {alias = "emscripten-wasm32-webgl"})
-    add_versions("emscripten-wasm32-webgl:0.202611.0", "36b6898aa54729f2b0c7f468ded9005bada2c4978b2b3284384179922cfbcfbf")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-emscripten-wasm32-webgpu.tar.gz", {alias = "emscripten-wasm32-webgpu"})
-    add_versions("emscripten-wasm32-webgpu:0.202611.0", "e230c9febc7d3eae1216868a70727db19f245f44dc512f10f16f6cb57738a1c3")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-freebsd-x64-egl.tar.gz", {alias = "freebsd-x64-egl"})
-    add_versions("freebsd-x64-egl:0.202611.0", "9a16199f6c1ff932968be8c4d53e4bbc1d75ab7556d628226490896c0063acbd")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-freebsd-x64-vulkan.tar.gz", {alias = "freebsd-x64-vulkan"})
-    add_versions("freebsd-x64-vulkan:0.202611.0", "099751a0cb70717863af064a56fde03c26f8099e06e7cf0b33c63c37485348e5")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-ios-arm64-metal.tar.gz", {alias = "ios-arm64-metal"})
-    add_versions("ios-arm64-metal:0.202611.0", "a68048df7b356f43f9a3ae8fa6cd899aa1cebedc24a40de3fcd3b623aaea67b9")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-ios-maccatalyst-arm64-metal.tar.gz", {alias = "ios-maccatalyst-arm64-metal"})
-    add_versions("ios-maccatalyst-arm64-metal:0.202611.0", "5b852e0e3f88c5d00b688c514aa8f63f32fb504adeece323e90e00cddc65e3f3")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-ios-simulator-arm64-metal.tar.gz", {alias = "ios-simulator-arm64-metal"})
-    add_versions("ios-simulator-arm64-metal:0.202611.0", "90e30a0370ec36c78a3db02f985962465012e1c83bbf33bdbe7c13b239cef0d5")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-gnu-arm64-egl.tar.gz", {alias = "linux-gnu-arm64-egl"})
-    add_versions("linux-gnu-arm64-egl:0.202611.0", "32267eceaf5d781ded53057f5825855cc2fbf06ace231486852df38a91913d04")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-gnu-arm64-vulkan.tar.gz", {alias = "linux-gnu-arm64-vulkan"})
-    add_versions("linux-gnu-arm64-vulkan:0.202611.0", "ef973e1c28f8f778a29c80debd25d1153208eabf424484a2c31c0ab75050f07c")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-gnu-loongarch64-egl.tar.gz", {alias = "linux-gnu-loongarch64-egl"})
-    add_versions("linux-gnu-loongarch64-egl:0.202611.0", "2c5f8ef3812b974f23e0b3aa8f2ccc4176a3118f58ff8314c61b5245fa66bd24")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-gnu-loongarch64-vulkan.tar.gz", {alias = "linux-gnu-loongarch64-vulkan"})
-    add_versions("linux-gnu-loongarch64-vulkan:0.202611.0", "3db972786e3779031bc817ddf4b02b7196af1a0f7969765e245a0b579c31813b")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-gnu-riscv64-egl.tar.gz", {alias = "linux-gnu-riscv64-egl"})
-    add_versions("linux-gnu-riscv64-egl:0.202611.0", "315fc7d4f89ffe0525c3e20adc322891cbb40515d556d77c38136d84d596f19a")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-gnu-riscv64-vulkan.tar.gz", {alias = "linux-gnu-riscv64-vulkan"})
-    add_versions("linux-gnu-riscv64-vulkan:0.202611.0", "abf9ba015cdf3e11b9da803091ec1dc41fef15ba34860466c9db6adf2bea07b7")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-gnu-x64-egl.tar.gz", {alias = "linux-gnu-x64-egl"})
-    add_versions("linux-gnu-x64-egl:0.202611.0", "6de4757fc6b2af8ba1d03e7696831708c8128745bd4cf12aba9981412dfda032")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-gnu-x64-vulkan.tar.gz", {alias = "linux-gnu-x64-vulkan"})
-    add_versions("linux-gnu-x64-vulkan:0.202611.0", "9bb1d1e0baedefde3ac062e7834b4dd1fee278d97201f07053eda999db0b2bfd")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-musl-arm64-egl.tar.gz", {alias = "linux-musl-arm64-egl"})
-    add_versions("linux-musl-arm64-egl:0.202611.0", "6561bb4c027fe214952c0cdcf614f614e579f19396a08d77c310c7c3389e1048")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-musl-arm64-vulkan.tar.gz", {alias = "linux-musl-arm64-vulkan"})
-    add_versions("linux-musl-arm64-vulkan:0.202611.0", "72917a1d40685fec33e82f242966e620fd064b0262c471cd1ae5a432fa03ddb3")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-musl-loongarch64-egl.tar.gz", {alias = "linux-musl-loongarch64-egl"})
-    add_versions("linux-musl-loongarch64-egl:0.202611.0", "f39d96791f493c4f2cf0d6fec771964dcb48aeb118613a70945e49afa60057f9")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-musl-loongarch64-vulkan.tar.gz", {alias = "linux-musl-loongarch64-vulkan"})
-    add_versions("linux-musl-loongarch64-vulkan:0.202611.0", "cc7f10bdc18688ce3ab7cd162bdc281881ab257f3b5829b9860663e6ffcf8ae7")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-musl-riscv64-egl.tar.gz", {alias = "linux-musl-riscv64-egl"})
-    add_versions("linux-musl-riscv64-egl:0.202611.0", "08a4f00284b41a799baddafc54803b825893bedb55da6df88002cacaf9be5d79")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-musl-riscv64-vulkan.tar.gz", {alias = "linux-musl-riscv64-vulkan"})
-    add_versions("linux-musl-riscv64-vulkan:0.202611.0", "afef2fb02b4770fb54b0b5cac3204d1a54e778b35ca71b0bdfe2e8817fc387dd")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-musl-x64-egl.tar.gz", {alias = "linux-musl-x64-egl"})
-    add_versions("linux-musl-x64-egl:0.202611.0", "653d61556a89fc2721bfcd7fd047668739628b9a1e2f3a22595de0b9e6eafb60")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-linux-musl-x64-vulkan.tar.gz", {alias = "linux-musl-x64-vulkan"})
-    add_versions("linux-musl-x64-vulkan:0.202611.0", "df16fa3e990aad8a7c9472414bc17c4c39ce314d5194d0670c8aed137989c990")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-macos-arm64-egl.tar.gz", {alias = "macos-arm64-egl"})
-    add_versions("macos-arm64-egl:0.202611.0", "c85c6876332b817fe05e7d61c2b1f04943f2fab12d37d1a1177056031eec73e2")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-macos-arm64-metal.tar.gz", {alias = "macos-arm64-metal"})
-    add_versions("macos-arm64-metal:0.202611.0", "d445f42a6a84298ae316ac37ef9835356cedb90bbf103341d4d63593a8186cb1")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-macos-arm64-vulkan.tar.gz", {alias = "macos-arm64-vulkan"})
-    add_versions("macos-arm64-vulkan:0.202611.0", "046c26c153bc4a4bb2240da62f102c690abb075f335321011f03f32cae626c58")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-macos-x64-metal.tar.gz", {alias = "macos-x64-metal"})
-    add_versions("macos-x64-metal:0.202611.0", "30570df6cc5fa23a26f74788bd991bdf7bf3c9b8b91527161ef1a1634dacaf54")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-mingw-arm64-vulkan.tar.gz", {alias = "mingw-arm64-vulkan"})
-    add_versions("mingw-arm64-vulkan:0.202611.0", "be8417ed3eb31c024f65abe1c963b6ddf97d17531683286026ef3160f4fd9924")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-mingw-arm64-wgl.tar.gz", {alias = "mingw-arm64-wgl"})
-    add_versions("mingw-arm64-wgl:0.202611.0", "29acd6ca8c05cf1899e30ffaa62692e602a0596eb8cbae20412a545340769562")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-mingw-x64-vulkan.tar.gz", {alias = "mingw-x64-vulkan"})
-    add_versions("mingw-x64-vulkan:0.202611.0", "0eb465473fa6eac1990b36215497463ae18e03a1aa7aac7e3f4cae66ea521d5f")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-mingw-x64-wgl.tar.gz", {alias = "mingw-x64-wgl"})
-    add_versions("mingw-x64-wgl:0.202611.0", "3e30069f86b9181fd75523cf3a3d4181296cda0ca2842b2a64988aafb8e04e0e")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-ohos-arm64-egl.tar.gz", {alias = "ohos-arm64-egl"})
-    add_versions("ohos-arm64-egl:0.202611.0", "7efdb2cd4c2ee80875f9ec226c6fe0c6157b51786fec34b72bc62c3b599002e6")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-ohos-arm64-vulkan.tar.gz", {alias = "ohos-arm64-vulkan"})
-    add_versions("ohos-arm64-vulkan:0.202611.0", "52a5d28299d42220160f4b16cef572fe81cc600a75cdf4726116a17aa576d450")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-ohos-x64-egl.tar.gz", {alias = "ohos-x64-egl"})
-    add_versions("ohos-x64-egl:0.202611.0", "0b71f81f57ca8af8de5c7a5e1e97577fdc2a226536e4d61f154224b5cc7170bf")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-ohos-x64-vulkan.tar.gz", {alias = "ohos-x64-vulkan"})
-    add_versions("ohos-x64-vulkan:0.202611.0", "9297ab2166d55b741b3a8f60dea9f964904c8921672455d5b43df9936ec90663")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-tvos-arm64-metal.tar.gz", {alias = "tvos-arm64-metal"})
-    add_versions("tvos-arm64-metal:0.202611.0", "82dfe48172ec786d6f03d22120f671b7b623478448823f0d91c376fc37c7a60d")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-tvos-simulator-arm64-metal.tar.gz", {alias = "tvos-simulator-arm64-metal"})
-    add_versions("tvos-simulator-arm64-metal:0.202611.0", "1f503ec222b31df426d14f0730e1ad511f1a2389e07a6c51ce87f31c2e0bc41c")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-visionos-arm64-metal.tar.gz", {alias = "visionos-arm64-metal"})
-    add_versions("visionos-arm64-metal:0.202611.0", "fa45921b1dbf8de66c0b08c85f3efa236cbab114c2a74a59469c46c4d82295d2")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-visionos-simulator-arm64-metal.tar.gz", {alias = "visionos-simulator-arm64-metal"})
-    add_versions("visionos-simulator-arm64-metal:0.202611.0", "d9bc7de38dd94d318f9e1524167eb9649471cc7e054a33dacd7251daaf02711a")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-windows-arm64-vulkan.tar.gz", {alias = "windows-arm64-vulkan"})
-    add_versions("windows-arm64-vulkan:0.202611.0", "764383f315ad495baedccb3ae48a5fbcd0be809b5fbb9bda08d571ae453e19a3")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-windows-arm64-wgl.tar.gz", {alias = "windows-arm64-wgl"})
-    add_versions("windows-arm64-wgl:0.202611.0", "53a8680a7099539e53b222c72793c83c9205df4ef686917e1d0e411ec91207f6")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-windows-x64-vulkan.tar.gz", {alias = "windows-x64-vulkan"})
-    add_versions("windows-x64-vulkan:0.202611.0", "dbdeb3e1d819d350a4ba6cf8689408e69fd9f67567b2a26a0e798865a26fe5a7")
-    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202611.0/maplibre-native-c-windows-x64-wgl.tar.gz", {alias = "windows-x64-wgl"})
-    add_versions("windows-x64-wgl:0.202611.0", "f62e471be7e4f671e5c6071b3b58e2018e3f122acd1be2bdb5ca5aed677b68d7")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-android-arm.tar.gz", {alias = "android-arm"})
+    add_versions("android-arm:0.202612.0", "01a53740cfc8ca5c0622c8d06d4d81a165db3c622bd276c2596083adc2fb4522")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-android-arm64.tar.gz", {alias = "android-arm64"})
+    add_versions("android-arm64:0.202612.0", "4725fc8b545c70005a73813060cc23b1335fc23513c3480fd3e716e43365192f")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-android-x64.tar.gz", {alias = "android-x64"})
+    add_versions("android-x64:0.202612.0", "cfd9dc537666b5daa39cae1ebd5e4a8fa0c2157bc0fdc0ffde301d85b13e975b")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-android-x86.tar.gz", {alias = "android-x86"})
+    add_versions("android-x86:0.202612.0", "4452978dcdff95445fa7848cda729c60a129e021984cd14b4950c33b0fb26be9")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-freebsd-x64.tar.gz", {alias = "freebsd-x64"})
+    add_versions("freebsd-x64:0.202612.0", "b7d0aafa58ca8efb944f71009cf4b2567924c9c93ebcc39872e4f8cad11cf914")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-ios-arm64.tar.gz", {alias = "ios-arm64"})
+    add_versions("ios-arm64:0.202612.0", "57e033ed9f20f0aef88f04c0ae314653623447d239b0e6ef586146baa6d871ec")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-ios-maccatalyst-arm64.tar.gz", {alias = "ios-maccatalyst-arm64"})
+    add_versions("ios-maccatalyst-arm64:0.202612.0", "e0e50a2cbeb8417181d12634ae59b71da6a44cd5c180d1e4a35cf59a65c41023")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-ios-simulator-arm64.tar.gz", {alias = "ios-simulator-arm64"})
+    add_versions("ios-simulator-arm64:0.202612.0", "4274f21320cb6e42cfd1d44f6e16ea7e88ea7ed05ccd81a44b9567300d2fe4d0")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-gnu-arm64.tar.gz", {alias = "linux-gnu-arm64"})
+    add_versions("linux-gnu-arm64:0.202612.0", "ff1ad661c8286f973da6deaea9b1f0f568a8a954d578cb4f8dbcb43d40878f3b")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-gnu-loongarch64.tar.gz", {alias = "linux-gnu-loongarch64"})
+    add_versions("linux-gnu-loongarch64:0.202612.0", "690d9966cc5ebd953485a4679b63a5ec4a70297885cfbe49b5a75abd459abe7f")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-gnu-riscv64.tar.gz", {alias = "linux-gnu-riscv64"})
+    add_versions("linux-gnu-riscv64:0.202612.0", "31b9dd94f4a40392e417b69ba884b63376679be425ad2565210434bb8ba99af2")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-gnu-x64.tar.gz", {alias = "linux-gnu-x64"})
+    add_versions("linux-gnu-x64:0.202612.0", "b57f4a852bb038bff423785808ba58487d3e0e14157d0564d100a3489a7d5125")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-musl-arm64.tar.gz", {alias = "linux-musl-arm64"})
+    add_versions("linux-musl-arm64:0.202612.0", "4143c260302c9a9b9372461bd183a9b39d231648a40704b0eb15a92712057833")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-musl-loongarch64.tar.gz", {alias = "linux-musl-loongarch64"})
+    add_versions("linux-musl-loongarch64:0.202612.0", "c7926eaf215628ca3dcc124555effb6e797cac9282551616d27989fc1582b9f9")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-musl-riscv64.tar.gz", {alias = "linux-musl-riscv64"})
+    add_versions("linux-musl-riscv64:0.202612.0", "8694ab06a6febf6b94fe0498c51ec7c279b2de8df395b721164bf26d4fdf6d2d")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-linux-musl-x64.tar.gz", {alias = "linux-musl-x64"})
+    add_versions("linux-musl-x64:0.202612.0", "07597bac5de2790520b8e9f113e65ee4dd2badd310d51365d50e0ebd0219894a")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-macos-arm64.tar.gz", {alias = "macos-arm64"})
+    add_versions("macos-arm64:0.202612.0", "7c726bac445f4378f97229f40b4f3c2844006f591d2048681734530120be554c")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-macos-x64.tar.gz", {alias = "macos-x64"})
+    add_versions("macos-x64:0.202612.0", "3050aa6f9b6c6c0703dc17e41a4161f140af47f59189de76bc3c10f49f4e5b17")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-mingw-arm64.tar.gz", {alias = "mingw-arm64"})
+    add_versions("mingw-arm64:0.202612.0", "59d9bc766652b3429902a8f1b8eca0e65dc70f35d8c84a56e8321297ff281297")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-mingw-x64.tar.gz", {alias = "mingw-x64"})
+    add_versions("mingw-x64:0.202612.0", "319c938bdee66c0f5f49ed176187b36ee1c3602b34ee67b7b4026df3f1a878cd")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-ohos-arm64.tar.gz", {alias = "ohos-arm64"})
+    add_versions("ohos-arm64:0.202612.0", "ddeaa4759a8af973008e92be6d82c9594053b5479db55c48917d9bb4ca462b80")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-ohos-x64.tar.gz", {alias = "ohos-x64"})
+    add_versions("ohos-x64:0.202612.0", "ccda764d0422300e0b08f7cfe6b44c0a84d4610830bd3421f2924bf2ff0c3487")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-tvos-arm64.tar.gz", {alias = "tvos-arm64"})
+    add_versions("tvos-arm64:0.202612.0", "487743d7a3c40e47ba8519371b5da103113bf239472ef8642a6d78ed16f219ab")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-tvos-simulator-arm64.tar.gz", {alias = "tvos-simulator-arm64"})
+    add_versions("tvos-simulator-arm64:0.202612.0", "673cf655a3b9ca0412d3b1ba17b0dc3c32036f3831c605539af058db765a44fe")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-visionos-arm64.tar.gz", {alias = "visionos-arm64"})
+    add_versions("visionos-arm64:0.202612.0", "6679b5dd212847aa61b4cc793bf8db1ba70dd9293a615a41b025cac71273ccea")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-visionos-simulator-arm64.tar.gz", {alias = "visionos-simulator-arm64"})
+    add_versions("visionos-simulator-arm64:0.202612.0", "5aa389098ecf46f6a85c4922708ca605467d849bdb9cb0af90f711c5d1fd0653")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-web-wasm32-webgl.tar.gz", {alias = "web-wasm32-webgl"})
+    add_versions("web-wasm32-webgl:0.202612.0", "0a2961e39c66f8291e7e25a63209d3a558b7ed447a07403228d37a9dbf08493c")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-web-wasm32-webgpu.tar.gz", {alias = "web-wasm32-webgpu"})
+    add_versions("web-wasm32-webgpu:0.202612.0", "273b3d815017746d576680c44a7f2eded2b8595857940cd7deac229b9eba59d9")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-windows-arm64.tar.gz", {alias = "windows-arm64"})
+    add_versions("windows-arm64:0.202612.0", "d0f7937c0b031cfb78ef87a9fbbca2b47161a086476dbeae7baae2b0f5f9335c")
+    add_urls("https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/maplibre-native-c-windows-x64.tar.gz", {alias = "windows-x64"})
+    add_versions("windows-x64:0.202612.0", "b12f6eb1570cee75e78564cb7a4fa08fa6fc04c6227e804fc2174e38a7ef32bd")
 
     on_load(function (package)
         import("core.project.config")
         local platforms = {
             macosx = "macos", windows = "windows", android = "android",
-            harmony = "ohos", bsd = "freebsd", wasm = "emscripten",
+            harmony = "ohos", bsd = "freebsd",
             iphoneos = "ios", appletvos = "tvos", applexros = "visionos"
         }
         local platform = platforms[package:plat()]
@@ -146,19 +99,8 @@ package("maplibre-native-c")
         }
         local arch = architectures[package:arch()]
         assert(arch, "unsupported architecture: " .. package:arch())
-        local backend = package:config("backend")
-        if backend == "default" then
-            if package:is_plat("macosx", "iphoneos", "appletvos", "applexros") then
-                backend = "metal"
-            elseif package:is_plat("windows") then
-                backend = "wgl"
-            elseif package:is_plat("wasm") then
-                backend = "webgl"
-            else
-                backend = "egl"
-            end
-        end
-        local preset = platform .. "-" .. arch .. "-" .. backend
+        -- An archive carries every render backend of its platform.
+        local preset = platform .. "-" .. arch
         local selected
         for _, url in ipairs(package:urls()) do
             if package:url_alias(url) == preset then
@@ -179,28 +121,4 @@ package("maplibre-native-c")
                 os.cp(directory, package:installdir())
             end
         end
-    end)
-
-    on_fetch(function (package, opt)
-        if opt.system or not package:is_plat("wasm") then
-            return
-        end
-        local prefix = package:installdir()
-        if not os.isdir(path.join(prefix, "include")) then
-            return
-        end
-        import("core.base.json")
-        local artifact = json.loadfile(path.join(prefix, "share/maplibre-native-c/artifact.json"))
-        local pc = io.readfile(path.join(prefix, "share/pkgconfig/maplibre-native-c.pc"))
-        local cflags = pc:match("Cflags: [^\n]*"):gsub("Cflags: ", ""):gsub("%-I[^ ]+", "")
-        return {
-            version = package:version_str(),
-            includedirs = {path.join(prefix, "include")},
-            linkdirs = {path.join(prefix, "lib")},
-            links = {"maplibre-native-c", "mln_ffi_platform"},
-            defines = {"MLN_STATIC"},
-            syslinks = artifact.link.libraries,
-            cxflags = os.argv(cflags),
-            ldflags = io.readfile(path.join(prefix, "share/maplibre-native-c/emscripten-link-flags.txt")):split("\n", {plain = true, trim = true})
-        }
     end)
