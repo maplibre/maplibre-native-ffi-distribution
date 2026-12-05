@@ -85,7 +85,8 @@ public extension RuntimeHandle {
   /// Errors:
   ///
   /// - `Status.invalidArgument` when the cache database file that `options`
-  ///   names can't be opened or created.
+  ///   names can't be opened or created, or when `options->user_agent` isn't a
+  ///   valid HTTP `User-Agent` header value.
   /// - `Status.unsupported` in a browser for a cache path: the browser caches
   ///   the runtime's requests.
   static func create(options bindingArg0: RuntimeOptions? = nil) throws
@@ -169,17 +170,14 @@ public extension RuntimeHandle {
   /// Adds headers to the runtime's HTTP requests.
   ///
   /// The transform replaces the one set before. A redirect to another origin
-  /// drops its headers. In a browser, serve the requests with
-  /// `RuntimeHandle.setResourceProvider()` instead.
+  /// drops its headers. In a browser, a request with added headers fails if the
+  /// server redirects it, and a cross-origin one needs the server's CORS
+  /// preflight to allow the headers.
   ///
   /// Runs on a library thread.
   ///
   /// See `mln_runtime_set_http_header_transform` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/runtime_8h.html).
-  ///
-  /// Errors:
-  ///
-  /// - `Status.unsupported` when the library runs in a browser.
   @discardableResult
   func setHttpHeaderTransform(_ bindingArg0: HttpHeaderTransform) async throws
     -> CommandCompletion

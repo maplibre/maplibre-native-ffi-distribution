@@ -1,6 +1,6 @@
 {
   "name": "maplibre-native-c",
-  "version": "0.202612.1",
+  "version": "0.202612.2",
   "description": "MapLibre Native C API (prebuilt release)",
   "homepage": "https://maplibre.org/maplibre-native-ffi/",
   "license": "BSD-2-Clause",

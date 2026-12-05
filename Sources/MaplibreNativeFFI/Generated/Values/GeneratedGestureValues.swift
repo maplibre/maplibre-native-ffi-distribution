@@ -414,14 +414,56 @@ public struct GestureDragAction: RawRepresentable, CustomStringConvertible,
   public static let rotate: GestureDragAction = .init(rawValue: 2)
   /// Draws a box that the map zooms to when the pointer lifts.
   public static let boxZoom: GestureDragAction = .init(rawValue: 3)
+  /// Holds the drag when the pointer crosses its slop and reports
+  /// `GestureEvent.dragPending` until the host sends
+  /// `GestureInput.dragDecision` (which may also arrive before the pointer
+  /// crosses its slop). `GesturePointerFlag.allowTapDrag` still takes
+  /// precedence over `drag_action`. Assign each deferred press a fresh pointer
+  /// `id` while an earlier press's decision may still arrive.
+  public static let `defer`: GestureDragAction = .init(rawValue: 4)
   public var description: String {
     switch rawValue {
     case 0: return "pan"
     case 1: return "none"
     case 2: return "rotate"
     case 3: return "boxZoom"
+    case 4: return "defer"
     default: return "GestureDragAction(\(rawValue))"
     }
+  }
+}
+
+/// The host's decision for a pointer pressed with `GestureDragAction.defer`.
+///
+/// `drag_action` must not be `GestureDragAction.defer`. Decisions match by
+/// pointer `id`, so do not reuse an `id` across deferred presses while an
+/// earlier decision may still arrive. When it resolves a pending drag to pan or
+/// rotate, the map catches up from where the pointer went down and keeps the
+/// pointer's recent velocity for momentum.
+///
+/// See `mln_gesture_drag_decision` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gesture_8h.html).
+public struct GestureDragDecision: Equatable, Hashable, Sendable {
+  public var id: UInt32
+  public var dragAction: GestureDragAction
+  public init(
+    id: UInt32 = 0,
+    dragAction: GestureDragAction = .init(rawValue: 0)
+  ) {
+    self.id = id
+    self.dragAction = dragAction
+  }
+
+  init(raw: mln_gesture_drag_decision) {
+    id = raw.id
+    dragAction = GestureDragAction(rawValue: raw.drag_action.rawValue)
+  }
+
+  func nativeValue() -> mln_gesture_drag_decision {
+    var raw = mln_gesture_drag_decision()
+    raw.id = id
+    raw.drag_action = mln_gesture_drag_action(rawValue: dragAction.rawValue)
+    return raw
   }
 }
 
@@ -484,6 +526,34 @@ public struct GestureDragOptions: Equatable, Hashable, Sendable {
   }
 }
 
+/// A deferred drag that crossed its slop, waiting for
+/// `GestureInput.dragDecision`.
+///
+/// See `mln_gesture_drag_pending` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gesture_8h.html).
+public struct GestureDragPending: Equatable, Hashable, Sendable {
+  public var id: UInt32
+  /// Where the pointer went down.
+  public var origin: ScreenPoint
+  /// Where the pointer was when it crossed its slop.
+  public var position: ScreenPoint
+  public init(
+    id: UInt32 = 0,
+    origin: ScreenPoint = .init(),
+    position: ScreenPoint = .init()
+  ) {
+    self.id = id
+    self.origin = origin
+    self.position = position
+  }
+
+  init(raw: mln_gesture_drag_pending) {
+    id = raw.id
+    origin = ScreenPoint(raw: raw.origin)
+    position = ScreenPoint(raw: raw.position)
+  }
+}
+
 /// What a gesture means beyond moving the camera. Double taps and two-finger
 /// taps also zoom, as the options say.
 ///
@@ -496,6 +566,7 @@ public enum GestureEvent: Equatable, Hashable, Sendable {
   case notch(GestureNotchEvent)
   case longPress(GestureTap)
   case singleTap(GestureTap)
+  case dragPending(GestureDragPending)
   case unknown(UInt32, Data)
   init(
     raw: mln_gesture_event,
@@ -517,7 +588,10 @@ public enum GestureEvent: Equatable, Hashable, Sendable {
                   .rawValue: return .longPress(GestureTap(raw: raw.data
             .long_press)) case MLN_GESTURE_EVENT_SINGLE_TAP
                   .rawValue: return .singleTap(GestureTap(raw: raw.data
-            .single_tap)) default: return .unknown(
+            .single_tap)) case MLN_GESTURE_EVENT_DRAG_PENDING
+                  .rawValue: return .dragPending(GestureDragPending(raw: raw
+            .data
+            .drag_pending)) default: return .unknown(
           raw.type.rawValue,
           recordBytes
             .map {
@@ -602,6 +676,7 @@ public enum GestureInput: Equatable, Hashable, Sendable {
   case modes(GestureMode)
   case delta(GestureDelta)
   case deltaEnd(GestureDeltaEnd)
+  case dragDecision(GestureDragDecision)
   case deltaCancel
   func nativeValue(arena _: NativeInputArena) throws -> mln_gesture_input {
     var raw = mln_gesture_input()
@@ -622,6 +697,9 @@ public enum GestureInput: Equatable, Hashable, Sendable {
       .delta = item.nativeValue()
     case let .deltaEnd(item): raw.type = MLN_GESTURE_INPUT_DELTA_END; raw.data
       .delta_end = item.nativeValue()
+    case let .dragDecision(item): raw
+      .type = MLN_GESTURE_INPUT_DRAG_DECISION; raw.data.drag_decision = item
+      .nativeValue()
     case .deltaCancel: raw.type = MLN_GESTURE_INPUT_DELTA_CANCEL
     }
     return raw
@@ -635,9 +713,10 @@ public enum GestureInput: Equatable, Hashable, Sendable {
 /// See `mln_gesture_metrics` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gesture_8h.html).
 public struct GestureMetrics: Equatable, Hashable, Sendable {
-  /// How far a touch press may move before a drag starts. Not negative.
+  /// How far a touch or pen gesture may move before a drag, tap-drag, or
+  /// two-finger transform starts. Not negative.
   public var touchSlop: Double?
-  /// How far a mouse or pen press may move before a drag starts. Not negative.
+  /// How far a mouse press may move before a drag starts. Not negative.
   public var pointerSlop: Double?
   /// Maximum distance between taps of a double tap or travel of a two-finger
   /// tap.
@@ -734,9 +813,10 @@ public struct GestureMetrics: Equatable, Hashable, Sendable {
 }
 
 /// What held keys select for `GestureDragAction.pan` drags and double taps
-/// (`GestureInput.modes`). A drag reads the modes when it crosses slop and
-/// keeps them until it ends, and a double tap when it lifts; rotating wins over
-/// a box zoom.
+/// (`GestureInput.modes`). A drag reads the modes when it crosses slop (or when
+/// `GestureInput.dragDecision` resolves a pending drag to
+/// `GestureDragAction.pan`) and keeps them until it ends, and a double tap when
+/// it lifts; rotating wins over a box zoom.
 ///
 /// See `mln_gesture_mode` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gesture_8h.html).
@@ -1151,13 +1231,20 @@ public struct GestureResult: Equatable, Hashable, Sendable {
   public var boxZoomActive: Bool
   public var boxZoom: ScreenBox
   public var events: [GestureEvent]
+  /// Whether a pointer gesture has crossed its thresholds and is actively
+  /// driving the camera or a box zoom. False while pointers remain within slop,
+  /// wait on `GestureInput.dragDecision`, or have no enabled gesture, so hosts
+  /// can wait until the map claims the gesture before consuming pointer moves
+  /// or taking focus.
+  public var pointerGestureActive: Bool
   public init(
     handled: Bool = false,
     nextTick: GestureNextTick = .init(rawValue: 0),
     nextTickMs: Double = 0,
     boxZoomActive: Bool = false,
     boxZoom: ScreenBox = .init(),
-    events: [GestureEvent] = []
+    events: [GestureEvent] = [],
+    pointerGestureActive: Bool = false
   ) {
     self.handled = handled
     self.nextTick = nextTick
@@ -1165,6 +1252,7 @@ public struct GestureResult: Equatable, Hashable, Sendable {
     self.boxZoomActive = boxZoomActive
     self.boxZoom = boxZoom
     self.events = events
+    self.pointerGestureActive = pointerGestureActive
   }
 
   init(
@@ -1186,6 +1274,7 @@ public struct GestureResult: Equatable, Hashable, Sendable {
         raw.events.3,
       ].prefix(Int(raw.event_count)).map { try GestureEvent(raw: $0) }
     }()
+    pointerGestureActive = raw.pointer_gesture_active
   }
 }
 

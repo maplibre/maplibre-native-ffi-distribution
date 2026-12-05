@@ -1,76 +1,76 @@
 if("${VCPKG_CMAKE_SYSTEM_NAME}" STREQUAL "Android"
    AND VCPKG_TARGET_ARCHITECTURE STREQUAL "arm")
     set(archive "maplibre-native-c-android-arm.tar.gz")
-    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.1/maplibre-native-c-android-arm.tar.gz")
-    set(sha512 "9f252588775684f18a38386898a9173d6ff2335a7c542f02dc69f417fce8e32b1f09e63fc14b1014fad6c5b92ef61d81b212d65e45f8daad6f390033deee1183")
+    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/maplibre-native-c-android-arm.tar.gz")
+    set(sha512 "f36075ceebc6269be99b69e8b4eb041c8e667ba5d43f708b4a75b6c2f92b19ac5de47d5e854ab9a60d14b8a545936e4f2a9d82bd353c1f0cfe0670c7cc0ce4c7")
 endif()
 
 if("${VCPKG_CMAKE_SYSTEM_NAME}" STREQUAL "Android"
    AND VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64")
     set(archive "maplibre-native-c-android-arm64.tar.gz")
-    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.1/maplibre-native-c-android-arm64.tar.gz")
-    set(sha512 "f4ee2d3d21b7e11790e06826ea5294095b00327411fa605145b9e29d97b5b5b1a686f4bb987a441e2a57299782218f82b2962ed0ddcefd081854dd4980ea432c")
+    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/maplibre-native-c-android-arm64.tar.gz")
+    set(sha512 "03dde5c04aaf2b7b87029e85edd577d4643cd070e9e08ba866ca9774c44734a1b16863b05ba2b922a5c96052e46a2afc76755ee4acfeaab8b1a15eb14e67d0e5")
 endif()
 
 if("${VCPKG_CMAKE_SYSTEM_NAME}" STREQUAL "Android"
    AND VCPKG_TARGET_ARCHITECTURE STREQUAL "x64")
     set(archive "maplibre-native-c-android-x64.tar.gz")
-    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.1/maplibre-native-c-android-x64.tar.gz")
-    set(sha512 "7ac11ad24561300589349d4f2ad2f8e3d0c8eef02b743a2816a88f0e09e319c96555d95e8d50e9405a6b4923624ab141c79334f0fc657e6aa563b4f1ef1f620b")
+    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/maplibre-native-c-android-x64.tar.gz")
+    set(sha512 "99babbcf7f525b3cc31718f348230a892cff7e8283606266584871ded265953fa82e68ee289e537558d188be198645b334178c1ccae0fad38f147799b3cd4eb6")
 endif()
 
 if("${VCPKG_CMAKE_SYSTEM_NAME}" STREQUAL "Android"
    AND VCPKG_TARGET_ARCHITECTURE STREQUAL "x86")
     set(archive "maplibre-native-c-android-x86.tar.gz")
-    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.1/maplibre-native-c-android-x86.tar.gz")
-    set(sha512 "f68240de4e476db17a6ccf258ae2208d2ba2fce7c8da957b0fead28d34aa96c4d5d9633a9bcf79521fa352e6959706a1fee50c929a9e77c1ed2678948d54d369")
+    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/maplibre-native-c-android-x86.tar.gz")
+    set(sha512 "da046ae4374408c8f429a1fccbbbc27fdc4a07334cfe4591d458c728e9fb0de805ccd5177c62df5d48a4f41ac3e647766fe16e6e1f869f5d891a71f032cad246")
 endif()
 
 if("${VCPKG_CMAKE_SYSTEM_NAME}" STREQUAL "FreeBSD"
    AND VCPKG_TARGET_ARCHITECTURE STREQUAL "x64")
     set(archive "maplibre-native-c-freebsd-x64.tar.gz")
-    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.1/maplibre-native-c-freebsd-x64.tar.gz")
-    set(sha512 "96765708a0f30413c8968774451462c4c06a7356da1b793b797665e37dd50130bea2738497c4567516c7ec508044e975129d3375ea094a166d996675e9af5a2c")
+    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/maplibre-native-c-freebsd-x64.tar.gz")
+    set(sha512 "2a685ce30fce182dc251aeb04e87043b2c94ce2cf35db15d6c6b094fed4bed4b5cdcbcead9280143cdc353b92e203d3f0dfc7a0ed0802159bf2c500b283e0cbc")
 endif()
 
 if("${VCPKG_CMAKE_SYSTEM_NAME}" STREQUAL "Linux"
    AND VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64")
     set(archive "maplibre-native-c-linux-gnu-arm64.tar.gz")
-    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.1/maplibre-native-c-linux-gnu-arm64.tar.gz")
-    set(sha512 "33e8aa489a0c20346b3f3f7c1efe964cad4d816362a43e38cd817b322dc675428c2db27e244d2047078ada00101bd27a39d662e492b60847d33566446704b09f")
+    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/maplibre-native-c-linux-gnu-arm64.tar.gz")
+    set(sha512 "2b54539166827a70ed0589ea3c768570a1199cdda5f63919f5de6f808136742c9b7b56c79d06e60521d1cb6d9d907689d7c153b0a135a15f2a2cfc66183233a7")
 endif()
 
 if("${VCPKG_CMAKE_SYSTEM_NAME}" STREQUAL "Linux"
    AND VCPKG_TARGET_ARCHITECTURE STREQUAL "x64")
     set(archive "maplibre-native-c-linux-gnu-x64.tar.gz")
-    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.1/maplibre-native-c-linux-gnu-x64.tar.gz")
-    set(sha512 "9d819c0c3d27212f3added7f19255c19ddb7b63e6f0a0acf2fe17aaf418a17950633ae45aaedc38ba26ddb657b71188e1bb25963fd83418c4aca890b009d579f")
+    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/maplibre-native-c-linux-gnu-x64.tar.gz")
+    set(sha512 "c5d0f476cd45179603f055695bdaaf7fd6ec2c343facc764177fab7d6fd9ec494ef3d8985aaff31f1293680d34eda21c55831e5a92a93daf7a7a7e3fff28a7fd")
 endif()
 
 if("${VCPKG_CMAKE_SYSTEM_NAME}" STREQUAL "Darwin"
    AND VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64")
     set(archive "maplibre-native-c-macos-arm64.tar.gz")
-    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.1/maplibre-native-c-macos-arm64.tar.gz")
-    set(sha512 "504d0eacbb967c94a81983f6498d15039173b80cf03260c3c7ff792c666a6a3188b0735c97a216b9127d8c71a1f9017402d63cd691d73649481b660214c174df")
+    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/maplibre-native-c-macos-arm64.tar.gz")
+    set(sha512 "44082f88d41980d760a217b0f34e5b254f9ec2553ede90adf628becf4a2ffb539ce6c67302bb86912d92803506afdf55eba90d57e7f4aaca8aa619b699463e63")
 endif()
 
 if("${VCPKG_CMAKE_SYSTEM_NAME}" STREQUAL "Darwin"
    AND VCPKG_TARGET_ARCHITECTURE STREQUAL "x64")
     set(archive "maplibre-native-c-macos-x64.tar.gz")
-    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.1/maplibre-native-c-macos-x64.tar.gz")
-    set(sha512 "a39ddb836cfce3923a088d5c7bc243bea15530f1086d5445570ab77ac83fccdd5ae6dbac4442bd3b1fff9313e3f5134ef598fb74a2e955959738c8a33bdf58ed")
+    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/maplibre-native-c-macos-x64.tar.gz")
+    set(sha512 "949356cf2c6d2f983e19863e9afd56d173f822864613b1b1a2f02bc330d32c982d5ed5a0e26ab5c9922a5125d1fbc721f03d0d6d4c2d88adfcd46d9816dff0cd")
 endif()
 
 if("${VCPKG_CMAKE_SYSTEM_NAME}" STREQUAL ""
    AND VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64")
     set(archive "maplibre-native-c-windows-arm64.tar.gz")
-    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.1/maplibre-native-c-windows-arm64.tar.gz")
-    set(sha512 "c32d9590aca8d1298e22dcd504dc01fe390e6ff4ca6cf57f02c2bb939737fe37379379a940825ca6cf70a17915e426dd242f4309489b20a0295d443fb256a47c")
+    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/maplibre-native-c-windows-arm64.tar.gz")
+    set(sha512 "004b2995c0a2d1403a3aa374b954153c6d5598e1e03569e4239ef1b81ba658ff574433306308edc3dd3e3f0c192cff7199134c2a8875bc35f5a945bca98c2f77")
 endif()
 
 if("${VCPKG_CMAKE_SYSTEM_NAME}" STREQUAL ""
    AND VCPKG_TARGET_ARCHITECTURE STREQUAL "x64")
     set(archive "maplibre-native-c-windows-x64.tar.gz")
-    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.1/maplibre-native-c-windows-x64.tar.gz")
-    set(sha512 "049f339363b18a9a80c44416996c0b183afbfbbbc50582b3c77c3e8488f76219ade5a720eea6b933d0ae337a28ac1460de2ac7832e5e34a945be2be076e7c781")
+    set(url "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/maplibre-native-c-windows-x64.tar.gz")
+    set(sha512 "8767239813a2232702dc73bfac2026df5c8c256239998697ac0cf55a02732c66c7960bb5b8c33f6d0d2e10eb760847d5c7143b6b586ed537e0b3a86f81042944")
 endif()
