@@ -4,32 +4,15 @@ internal import MaplibreNativeC
 import Foundation
 
 public extension AcquiredFrameHandle {
-  /// Gives up an acquired frame without saying when your GPU stops reading it.
-  ///
-  /// Because your GPU may still read the frame's texture, the session never
-  /// renders into that texture again, even when
-  /// `RenderSessionHandle.setTarget()` gives it the texture again, until
-  /// `RenderSessionHandle.releaseTarget()` releases the ring. A view that is
-  /// open on the frame keeps the frame's sync objects in place until it ends.
-  ///
-  /// See `mln_acquired_frame_discard` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
-  func discard() throws {
-    try nativeClose { raw, diagnostic in mln_acquired_frame_discard(
-      raw,
-      diagnostic
-    ) }
-  }
-
   /// Reads what to wait for before you read an acquired frame's texture.
   ///
   /// See `mln_acquired_frame_get_producer_sync` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
   ///
   /// Errors:
   ///
-  /// - `Status.targetLost` when the session failed, or you detached, abandoned,
-  ///   or disposed it.
+  /// - `Status.targetLost` when rendering failed, or you detached, abandoned,
+  ///   or disposed the target or map.
   func withProducerSync<Result>(_ body: (GpuSyncView) throws -> Result) throws
     -> Result
   {
@@ -53,11 +36,11 @@ public extension AcquiredFrameHandle {
 
   /// Reads the frame result of an acquired frame.
   ///
-  /// It succeeds until you release or discard the frame, whatever the session's
-  /// state.
+  /// It succeeds until you release or dispose of the frame, whatever the map's
+  /// render state.
   ///
   /// See `mln_acquired_frame_get_result` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
   func getResult() throws -> RenderFrameResult {
     var value0 = mln_render_frame_result()
     value0.size = UInt32(MemoryLayout<mln_render_frame_result>.size)
@@ -67,26 +50,26 @@ public extension AcquiredFrameHandle {
         &value0,
         diagnostic
       )
-    } result: { RenderFrameResult(raw: value0) }
+    } result: { try RenderFrameResult(raw: value0) }
   }
 }
 
 public extension AcquiredFrameHandle {
-  /// Gives an acquired frame back to the session once you're done reading it.
+  /// Gives an acquired frame back to the map once you're done reading it.
   ///
   /// `consumerCompletion` says when your GPU work on the texture, and on its
   /// depth texture, finishes. Pass `GpuSyncKind.cpuComplete` when that work has
-  /// already finished. The session waits for that point before it renders into
-  /// the textures again. If that wait fails, such as for an OpenGL fence
-  /// outside the session's share group, the session fails.
+  /// already finished. The map waits for that point before it renders into the
+  /// textures again. If that wait fails, such as for an OpenGL fence outside
+  /// the target's share group, rendering fails.
   ///
   /// See `mln_acquired_frame_release` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__session_8h.html).
+  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/render__target_8h.html).
   ///
   /// Errors:
   ///
-  /// - `Status.unsupported` when `RenderSessionCapabilities.consumerSyncKinds`
-  ///   lacks the kind of `consumerCompletion`.
+  /// - `Status.unsupported` when `RenderCapabilities.consumerSyncKinds` lacks
+  ///   the kind of `consumerCompletion`.
   func release(consumerCompletion: GpuSync) throws {
     let arena = NativeInputArena()
     defer { withExtendedLifetime(arena) {} }

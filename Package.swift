@@ -11,13 +11,13 @@ import PackageDescription
 let targets: [Target] = [
   .binaryTarget(
     name: "MaplibreNativeC",
-    url: "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/MaplibreNativeC.xcframework.zip",
-    checksum: "f68260437dfd6e44bf43ac040201df00a764218c4d1c8e16142e36ccdc7378ee"
+    url: "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.3/MaplibreNativeC.xcframework.zip",
+    checksum: "3e2ec6276036c39be411df1298fb0c5f9a8608b0b388cc21475c4988f336675e"
   ),
   .binaryTarget(
     name: "MaplibreNativeCStatic",
-    url: "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/MaplibreNativeCStatic.artifactbundle.zip",
-    checksum: "83166b848e14fa443b81d6ac18fd479a174d8cd117731042ee90aac2f3765267"
+    url: "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.3/MaplibreNativeCStatic.artifactbundle.zip",
+    checksum: "a29b5b237eca8afeb9675c5a0b3989c5484e62935f7a6ee334889a02009166cc"
   ),
   .target(
     name: "MaplibreNativeCLinkage",
@@ -43,13 +43,14 @@ let targets: [Target] = [
       .linkedLibrary("pthread", .when(platforms: [.linux])),
       .linkedLibrary("m", .when(platforms: [.linux])),
       .linkedLibrary("c", .when(platforms: [.linux])),
-      .linkedLibrary("legacy_stdio_definitions", .when(platforms: [.windows])),
       .linkedLibrary("kernel32", .when(platforms: [.windows])),
+      .linkedLibrary("legacy_stdio_definitions", .when(platforms: [.windows])),
       .linkedLibrary("user32", .when(platforms: [.windows])),
       .linkedLibrary("ntdll", .when(platforms: [.windows])),
       .linkedLibrary("userenv", .when(platforms: [.windows])),
       .linkedLibrary("ws2_32", .when(platforms: [.windows])),
       .linkedLibrary("dbghelp", .when(platforms: [.windows])),
+      .linkedLibrary("synchronization", .when(platforms: [.windows])),
     ]
   ),
   .target(

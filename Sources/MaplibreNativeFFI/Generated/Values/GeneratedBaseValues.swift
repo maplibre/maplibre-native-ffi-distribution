@@ -3,6 +3,47 @@
 internal import MaplibreNativeC
 import Foundation
 
+/// What this build of the library renders with.
+///
+/// See `mln_library_capabilities` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
+public struct LibraryCapabilities: Equatable, Hashable, Sendable {
+  /// The render backends that this build draws with.
+  public var renderBackends: RenderBackendFlag
+  /// The OpenGL context platforms that this build's OpenGL devices use.
+  public var openGlContextProviders: OpenGlContextProviderFlag
+  public init(
+    renderBackends: RenderBackendFlag = .init(rawValue: 0),
+    openGlContextProviders: OpenGlContextProviderFlag = .init(rawValue: 0)
+  ) {
+    self.renderBackends = renderBackends
+    self.openGlContextProviders = openGlContextProviders
+  }
+
+  init(raw: mln_library_capabilities) {
+    renderBackends = RenderBackendFlag(rawValue: raw.render_backends)
+    openGlContextProviders = OpenGlContextProviderFlag(rawValue: raw
+      .open_gl_context_providers)
+  }
+}
+
+/// An OpenGL context platform, as a bit in a set.
+///
+/// See `mln_open_gl_context_provider_flag` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/base_8h.html).
+public struct OpenGlContextProviderFlag: OptionSet, NativeOpenValue, Equatable,
+  Hashable, Sendable
+{
+  public let rawValue: UInt32
+  public init(rawValue: UInt32) {
+    self.rawValue = rawValue
+  }
+
+  public static let wgl: OpenGlContextProviderFlag = .init(rawValue: 1)
+  public static let egl: OpenGlContextProviderFlag = .init(rawValue: 2)
+  public static let webGl: OpenGlContextProviderFlag = .init(rawValue: 4)
+}
+
 /// A render backend.
 ///
 /// See `mln_render_backend` in the
@@ -19,11 +60,10 @@ public struct RenderBackend: RawRepresentable, CustomStringConvertible,
   public static let vulkan: RenderBackend = .init(rawValue: 2)
   public static let openGl: RenderBackend = .init(rawValue: 3)
   public static let webGpu: RenderBackend = .init(rawValue: 4)
-  /// D3D12, on Windows. It compiles its shaders at run time with DXC, which
-  /// your app ships: `dxcompiler.dll`, 1.8.2502 or later, beside your app's
-  /// executable or in another directory of the DLL search path, which doesn't
-  /// take the library's own directory. Without it, the library renders on
-  /// another backend.
+  /// D3D12, on Windows. It compiles its shaders at run time with DXC,
+  /// `dxcompiler.dll` 1.8.2502 or later, which it loads from its own directory,
+  /// where its packages put it, or else from the DLL search path. Without it,
+  /// the library renders on another backend.
   public static let d3d12: RenderBackend = .init(rawValue: 5)
   public var description: String {
     switch rawValue {

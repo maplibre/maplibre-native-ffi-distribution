@@ -3,17 +3,18 @@
 internal import MaplibreNativeC
 import Foundation
 
-/// Your D3D12 device and direct command queue, for
-/// `GpuDeviceHandle.wrapD3d12()`.
+/// A D3D12 device and direct command queue: yours, for
+/// `GpuDeviceHandle.wrap()`, or a device's, from
+/// `GpuDeviceHandle.getNativeContext()`.
 ///
 /// See `mln_d3d12_device_descriptor` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gpu__device_8h.html).
 public struct D3d12DeviceDescriptor: Equatable, Hashable, Sendable {
-  /// Your `ID3D12Device`.
+  /// The `ID3D12Device`.
   public var device: NativePointer
-  /// Your `ID3D12CommandQueue` of `D3D12_COMMAND_LIST_TYPE_DIRECT` on `device`,
-  /// which sessions on the device submit to. Submit your reads of a borrowed
-  /// ring's textures to it for `GpuSyncKind.queueOrder`.
+  /// The `ID3D12CommandQueue` of `D3D12_COMMAND_LIST_TYPE_DIRECT` on `device`,
+  /// which sessions on the device submit to. Submit your reads of a borrowed or
+  /// exported ring's textures to it for `GpuSyncKind.queueOrder`.
   public var commandQueue: NativePointer
   public init(device: NativePointer, commandQueue: NativePointer) {
     self.device = device
@@ -30,9 +31,62 @@ public struct D3d12DeviceDescriptor: Equatable, Hashable, Sendable {
 
   func nativeValue() -> mln_d3d12_device_descriptor {
     var raw = mln_d3d12_device_descriptor()
-    raw.size = UInt32(MemoryLayout<mln_d3d12_device_descriptor>.size)
     raw.device = device.unsafeMutableRawPointer
     raw.command_queue = commandQueue.unsafeMutableRawPointer
+    return raw
+  }
+}
+
+/// Your EGL context, which each session's context shares objects with.
+///
+/// Each session makes its context on `display` with `config` and the client API
+/// and version of `share_context`.
+///
+/// See `mln_egl_context_descriptor` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gpu__device_8h.html).
+public struct EglContextDescriptor: Equatable, Hashable, Sendable {
+  /// An `EGLDisplay`, which you initialized.
+  public var display: NativePointer
+  /// The `EGLConfig` of `share_context`.
+  public var config: NativePointer
+  /// Your `EGLContext`.
+  public var shareContext: NativePointer
+  /// Your `eglGetProcAddress`, or null to use the system's.
+  public var getProcAddress: NativePointer
+  public init(
+    display: NativePointer,
+    config: NativePointer,
+    shareContext: NativePointer,
+    getProcAddress: NativePointer = .null
+  ) {
+    self.display = display
+    self.config = config
+    self.shareContext = shareContext
+    self.getProcAddress = getProcAddress
+  }
+
+  init(raw: mln_egl_context_descriptor) {
+    display = NativePointer(bitPattern: unsafeBitCast(
+      raw.display,
+      to: UInt.self
+    ))
+    config = NativePointer(bitPattern: unsafeBitCast(raw.config, to: UInt.self))
+    shareContext = NativePointer(bitPattern: unsafeBitCast(
+      raw.share_context,
+      to: UInt.self
+    ))
+    getProcAddress = NativePointer(bitPattern: unsafeBitCast(
+      raw.get_proc_address,
+      to: UInt.self
+    ))
+  }
+
+  func nativeValue() -> mln_egl_context_descriptor {
+    var raw = mln_egl_context_descriptor()
+    raw.display = display.unsafeMutableRawPointer
+    raw.config = config.unsafeMutableRawPointer
+    raw.share_context = shareContext.unsafeMutableRawPointer
+    raw.get_proc_address = getProcAddress.unsafeMutableRawPointer
     return raw
   }
 }
@@ -55,9 +109,8 @@ public struct GpuDeviceCapabilities: Equatable, Hashable, Sendable {
   /// The formats of the depth textures that a borrowed ring takes.
   public var depthStencilFormats: DepthStencilFormatFlag
   /// The kinds of `export_kinds` whose rings also share each frame's depth
-  /// texture, with `RenderSessionAttachOptions.keepDepth`. An IOSurface or a
-  /// dmabuf holds no depth format, so only `GpuExportKind.opaqueFd` can be
-  /// here.
+  /// texture, with `RenderAttachOptions.keepDepth`. An IOSurface or a dmabuf
+  /// holds no depth format, so only `GpuExportKind.opaqueFd` can be here.
   public var depthExportKinds: GpuExportKindFlag
   public init(
     backend: RenderBackend = .init(rawValue: 0),
@@ -86,38 +139,88 @@ public struct GpuDeviceCapabilities: Equatable, Hashable, Sendable {
   }
 }
 
-/// The D3D12 objects of a device, as `GpuDeviceHandle.getD3d12Context()`
-/// reports them.
+/// Your GPU device or graphics context, for `GpuDeviceHandle.wrap()`: one kind
+/// of device, and its descriptor.
 ///
-/// See `mln_gpu_device_d3d12_context_result` in the
+/// See `mln_gpu_device_descriptor` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gpu__device_8h.html).
-public struct GpuDeviceD3d12ContextResult: Equatable, Hashable, Sendable {
-  /// The `ID3D12Device`.
-  public var device: NativePointer
-  /// The direct `ID3D12CommandQueue` that sessions on the device submit to.
-  public var commandQueue: NativePointer
-  public init(
-    device: NativePointer = .null,
-    commandQueue: NativePointer = .null
-  ) {
-    self.device = device
-    self.commandQueue = commandQueue
+public enum GpuDeviceDescriptor: Sendable {
+  case vulkan(VulkanDeviceDescriptor)
+  case metal(MetalDeviceDescriptor)
+  case d3d12(D3d12DeviceDescriptor)
+  case wgl(WglContextDescriptor)
+  case egl(EglContextDescriptor)
+  case webGl(WebGlContextDescriptor)
+  func nativeValue(arena: NativeInputArena) throws
+    -> mln_gpu_device_descriptor
+  {
+    var raw = mln_gpu_device_descriptor()
+    raw.size = UInt32(MemoryLayout<mln_gpu_device_descriptor>.size)
+    switch self {
+    case let .vulkan(item): raw.kind = MLN_GPU_DEVICE_KIND_VULKAN; raw.data
+      .vulkan = try item.nativeValue(arena: arena)
+    case let .metal(item): raw.kind = MLN_GPU_DEVICE_KIND_METAL; raw.data
+      .metal = item.nativeValue()
+    case let .d3d12(item): raw.kind = MLN_GPU_DEVICE_KIND_D3D12; raw.data
+      .d3d12 = item.nativeValue()
+    case let .wgl(item): raw.kind = MLN_GPU_DEVICE_KIND_WGL; raw.data.wgl = item
+      .nativeValue()
+    case let .egl(item): raw.kind = MLN_GPU_DEVICE_KIND_EGL; raw.data.egl = item
+      .nativeValue()
+    case let .webGl(item): raw.kind = MLN_GPU_DEVICE_KIND_WEB_GL; raw.data
+      .web_gl = item.nativeValue()
+    }
+    return raw
   }
+}
 
-  init(raw: mln_gpu_device_d3d12_context_result) {
-    device = NativePointer(bitPattern: unsafeBitCast(raw.device, to: UInt.self))
-    commandQueue = NativePointer(bitPattern: unsafeBitCast(
-      raw.command_queue,
-      to: UInt.self
-    ))
+/// The native objects of a GPU device, as `GpuDeviceHandle.getNativeContext()`
+/// reports them: one kind of device, and its objects.
+///
+/// See `mln_gpu_device_native_context` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gpu__device_8h.html).
+public enum GpuDeviceNativeContext: Equatable, Hashable, Sendable {
+  /// The Vulkan instance, device, and graphics queue. The sessions on the
+  /// device share the queue. To submit to it yourself, create the device with
+  /// `GpuDeviceOptions.queueLock`.
+  case vulkan(VulkanContextDescriptor)
+  /// The D3D12 device and the direct command queue that sessions on the device
+  /// submit to, which orders your reads after the frames submitted before them.
+  case d3d12(D3d12DeviceDescriptor)
+  case unknown(UInt32, Data)
+  init(
+    raw: mln_gpu_device_native_context,
+    recordBytes: UnsafeRawBufferPointer? = nil
+  ) throws {
+    self = try { () throws -> GpuDeviceNativeContext in
+      switch raw.kind
+        .rawValue
+      {
+      case MLN_GPU_DEVICE_KIND_VULKAN
+        .rawValue: return .vulkan(VulkanContextDescriptor(raw: raw.data
+            .vulkan)) case MLN_GPU_DEVICE_KIND_D3D12
+                  .rawValue: return .d3d12(D3d12DeviceDescriptor(raw: raw.data
+            .d3d12)) default: return .unknown(
+          raw.kind.rawValue,
+          recordBytes
+            .map {
+              Data($0
+                .dropFirst(MemoryLayout<mln_gpu_device_native_context>
+                  .offset(of: \.data)!))
+            } ?? withUnsafeBytes(of: raw.data) { Data($0) }
+        )
+      }
+    }()
   }
 }
 
 /// Options for `GpuDeviceHandle.create()`.
 ///
 /// Name the GPU by at most one of `adapter_index`, `adapter_uuid`, and
-/// `adapter_luid`. Without one, the device prefers a discrete GPU. An OpenGL
-/// device takes none of them: it renders on the GPU that the platform picks.
+/// `adapter_luid`. Without one, the device renders on the GPU that
+/// `power_preference` prefers, or on the backend's usual GPU. An OpenGL device
+/// takes none of them, and ignores `power_preference`: it renders on the GPU
+/// that the platform picks.
 ///
 /// See `mln_gpu_device_options` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gpu__device_8h.html).
@@ -147,9 +250,13 @@ public struct GpuDeviceOptions: Sendable {
   /// instead of having one each.
   public var openGlSingleContext: Bool?
   /// Your lock on a Vulkan device's queue, when you submit to the queue that
-  /// `GpuDeviceHandle.getVulkanContext()` reports. Only a Vulkan device takes
+  /// `GpuDeviceHandle.getNativeContext()` reports. Only a Vulkan device takes
   /// one.
   public var queueLock: QueueLock
+  /// Which GPU to render on when the options name none: for a host on a
+  /// battery, or one that would rather not run hot, the GPU that draws the
+  /// least power. Where only one GPU suits, the device renders on it.
+  public var powerPreference: GpuPowerPreference?
   public init(
     backend: RenderBackend? = nil,
     adapterIndex: UInt32? = nil,
@@ -157,7 +264,8 @@ public struct GpuDeviceOptions: Sendable {
     adapterLuid: Data? = nil,
     openGlClientApi: OpenGlClientApi? = nil,
     openGlSingleContext: Bool? = nil,
-    queueLock: QueueLock = .init()
+    queueLock: QueueLock = .init(),
+    powerPreference: GpuPowerPreference? = nil
   ) {
     self.backend = backend
     self.adapterIndex = adapterIndex
@@ -166,6 +274,7 @@ public struct GpuDeviceOptions: Sendable {
     self.openGlClientApi = openGlClientApi
     self.openGlSingleContext = openGlSingleContext
     self.queueLock = queueLock
+    self.powerPreference = powerPreference
   }
 
   func nativeValue(arena: NativeInputArena) throws -> mln_gpu_device_options {
@@ -197,27 +306,40 @@ public struct GpuDeviceOptions: Sendable {
         .open_gl_single_context = item
     }
     raw.queue_lock = try queueLock.nativeValue(arena: arena)
+    if let item = powerPreference {
+      raw.fields |= MLN_GPU_DEVICE_OPTION_POWER_PREFERENCE.rawValue; raw
+        .power_preference = mln_gpu_power_preference(rawValue: item.rawValue)
+    }
     return raw
   }
 }
 
-/// The Vulkan objects of a device, as `GpuDeviceHandle.getVulkanContext()`
-/// reports them.
+/// Which of several GPUs a device renders on.
 ///
-/// See `mln_gpu_device_vulkan_context_result` in the
+/// See `mln_gpu_power_preference` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gpu__device_8h.html).
-public struct GpuDeviceVulkanContextResult: Equatable, Hashable, Sendable {
-  public var context: VulkanContextDescriptor
-  public init(context: VulkanContextDescriptor) {
-    self.context = context
+public struct GpuPowerPreference: RawRepresentable, CustomStringConvertible,
+  NativeOpenValue, Equatable, Hashable, Sendable
+{
+  public let rawValue: UInt32
+  public init(rawValue: UInt32) {
+    self.rawValue = rawValue
   }
 
-  init(raw: mln_gpu_device_vulkan_context_result) {
-    context = VulkanContextDescriptor(raw: raw.context)
+  /// The GPU that draws the least power, such as an integrated one.
+  public static let lowPower: GpuPowerPreference = .init(rawValue: 1)
+  /// The fastest GPU, such as a discrete one.
+  public static let highPerformance: GpuPowerPreference = .init(rawValue: 2)
+  public var description: String {
+    switch rawValue {
+    case 1: return "lowPower"
+    case 2: return "highPerformance"
+    default: return "GpuPowerPreference(\(rawValue))"
+    }
   }
 }
 
-/// Your Metal device and command queue, for `GpuDeviceHandle.wrapMetal()`.
+/// Your Metal device and command queue, for `GpuDeviceHandle.wrap()`.
 ///
 /// See `mln_metal_device_descriptor` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gpu__device_8h.html).
@@ -225,7 +347,8 @@ public struct MetalDeviceDescriptor: Equatable, Hashable, Sendable {
   /// Your `MTLDevice`.
   public var device: NativePointer
   /// Your `MTLCommandQueue` on `device`, or null for a queue of the library's.
-  /// With your queue, borrowed rings can use `GpuSyncKind.queueOrder`.
+  /// With your queue, borrowed and exported rings can use
+  /// `GpuSyncKind.queueOrder`.
   public var commandQueue: NativePointer
   public init(device: NativePointer, commandQueue: NativePointer = .null) {
     self.device = device
@@ -242,14 +365,91 @@ public struct MetalDeviceDescriptor: Equatable, Hashable, Sendable {
 
   func nativeValue() -> mln_metal_device_descriptor {
     var raw = mln_metal_device_descriptor()
-    raw.size = UInt32(MemoryLayout<mln_metal_device_descriptor>.size)
     raw.device = device.unsafeMutableRawPointer
     raw.command_queue = commandQueue.unsafeMutableRawPointer
     return raw
   }
 }
 
-/// Your Vulkan device and queue, for `GpuDeviceHandle.wrapVulkan()`.
+/// The Vulkan device and queue that a render session uses.
+///
+/// Keep these objects alive until every session on the device detaches or is
+/// released, or is abandoned, and you dispose of the device.
+///
+/// See `mln_vulkan_context_descriptor` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gpu__device_8h.html).
+public struct VulkanContextDescriptor: Equatable, Hashable, Sendable {
+  /// A `VkInstance`.
+  public var instance: NativePointer
+  /// A `VkPhysicalDevice`.
+  public var physicalDevice: NativePointer
+  /// A `VkDevice`.
+  public var device: NativePointer
+  /// A `VkQueue` from `graphics_queue_family_index` that supports graphics. If
+  /// you submit to it too, give the device your `QueueLock`.
+  public var graphicsQueue: NativePointer
+  public var graphicsQueueFamilyIndex: UInt32
+  /// Your `vkGetInstanceProcAddr`, or null to use the Vulkan loader's.
+  public var getInstanceProcAddr: NativePointer
+  /// Your `vkGetDeviceProcAddr`, or null to look it up from the instance.
+  public var getDeviceProcAddr: NativePointer
+  public init(
+    instance: NativePointer,
+    physicalDevice: NativePointer,
+    device: NativePointer,
+    graphicsQueue: NativePointer,
+    graphicsQueueFamilyIndex: UInt32 = 0,
+    getInstanceProcAddr: NativePointer = .null,
+    getDeviceProcAddr: NativePointer = .null
+  ) {
+    self.instance = instance
+    self.physicalDevice = physicalDevice
+    self.device = device
+    self.graphicsQueue = graphicsQueue
+    self.graphicsQueueFamilyIndex = graphicsQueueFamilyIndex
+    self.getInstanceProcAddr = getInstanceProcAddr
+    self.getDeviceProcAddr = getDeviceProcAddr
+  }
+
+  init(raw: mln_vulkan_context_descriptor) {
+    instance = NativePointer(bitPattern: unsafeBitCast(
+      raw.instance,
+      to: UInt.self
+    ))
+    physicalDevice = NativePointer(bitPattern: unsafeBitCast(
+      raw.physical_device,
+      to: UInt.self
+    ))
+    device = NativePointer(bitPattern: unsafeBitCast(raw.device, to: UInt.self))
+    graphicsQueue = NativePointer(bitPattern: unsafeBitCast(
+      raw.graphics_queue,
+      to: UInt.self
+    ))
+    graphicsQueueFamilyIndex = raw.graphics_queue_family_index
+    getInstanceProcAddr = NativePointer(bitPattern: unsafeBitCast(
+      raw.get_instance_proc_addr,
+      to: UInt.self
+    ))
+    getDeviceProcAddr = NativePointer(bitPattern: unsafeBitCast(
+      raw.get_device_proc_addr,
+      to: UInt.self
+    ))
+  }
+
+  func nativeValue() -> mln_vulkan_context_descriptor {
+    var raw = mln_vulkan_context_descriptor()
+    raw.instance = instance.unsafeMutableRawPointer
+    raw.physical_device = physicalDevice.unsafeMutableRawPointer
+    raw.device = device.unsafeMutableRawPointer
+    raw.graphics_queue = graphicsQueue.unsafeMutableRawPointer
+    raw.graphics_queue_family_index = graphicsQueueFamilyIndex
+    raw.get_instance_proc_addr = getInstanceProcAddr.unsafeMutableRawPointer
+    raw.get_device_proc_addr = getDeviceProcAddr.unsafeMutableRawPointer
+    return raw
+  }
+}
+
+/// Your Vulkan device and queue, for `GpuDeviceHandle.wrap()`.
 ///
 /// See `mln_vulkan_device_descriptor` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gpu__device_8h.html).
@@ -278,13 +478,79 @@ public struct VulkanDeviceDescriptor: Sendable {
     -> mln_vulkan_device_descriptor
   {
     var raw = mln_vulkan_device_descriptor()
-    raw.size = UInt32(MemoryLayout<mln_vulkan_device_descriptor>.size)
     raw.context = context.nativeValue()
     raw.queue_lock = try queueLock.nativeValue(arena: arena)
     raw.enabled_extensions = arena
       .array(enabledExtensions.map { arena.view($0) })
     raw.enabled_extension_count = try NativeInputArena
       .count(enabledExtensions.count)
+    return raw
+  }
+}
+
+/// The WebGL2 context that an OpenGL device wraps.
+///
+/// See `mln_web_gl_context_descriptor` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gpu__device_8h.html).
+public struct WebGlContextDescriptor: Equatable, Hashable, Sendable {
+  /// Your `WebGL2RenderingContext`.
+  public var context: UInt32
+  public init(context: UInt32) {
+    self.context = context
+  }
+
+  init(raw: mln_web_gl_context_descriptor) {
+    context = raw.context
+  }
+
+  func nativeValue() -> mln_web_gl_context_descriptor {
+    var raw = mln_web_gl_context_descriptor()
+    raw.context = context
+    return raw
+  }
+}
+
+/// Your WGL context, which each session's context shares objects with.
+///
+/// See `mln_wgl_context_descriptor` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/gpu__device_8h.html).
+public struct WglContextDescriptor: Equatable, Hashable, Sendable {
+  /// An `HDC` with the pixel format of `share_context`.
+  public var deviceContext: NativePointer
+  /// Your `HGLRC`.
+  public var shareContext: NativePointer
+  /// Your `wglGetProcAddress`, or null to use the system's.
+  public var getProcAddress: NativePointer
+  public init(
+    deviceContext: NativePointer,
+    shareContext: NativePointer,
+    getProcAddress: NativePointer = .null
+  ) {
+    self.deviceContext = deviceContext
+    self.shareContext = shareContext
+    self.getProcAddress = getProcAddress
+  }
+
+  init(raw: mln_wgl_context_descriptor) {
+    deviceContext = NativePointer(bitPattern: unsafeBitCast(
+      raw.device_context,
+      to: UInt.self
+    ))
+    shareContext = NativePointer(bitPattern: unsafeBitCast(
+      raw.share_context,
+      to: UInt.self
+    ))
+    getProcAddress = NativePointer(bitPattern: unsafeBitCast(
+      raw.get_proc_address,
+      to: UInt.self
+    ))
+  }
+
+  func nativeValue() -> mln_wgl_context_descriptor {
+    var raw = mln_wgl_context_descriptor()
+    raw.device_context = deviceContext.unsafeMutableRawPointer
+    raw.share_context = shareContext.unsafeMutableRawPointer
+    raw.get_proc_address = getProcAddress.unsafeMutableRawPointer
     return raw
   }
 }

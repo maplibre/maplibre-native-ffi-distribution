@@ -3,6 +3,43 @@
 internal import MaplibreNativeC
 import Foundation
 
+/// An axis-aligned rectangle in CRS coordinates (`min.x < max.x`, `min.y <
+/// max.y`, with `y` growing north/up).
+///
+/// See `mln_crs_bounds` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/plugin__source_8h.html).
+public struct CrsBounds: Equatable, Hashable, Sendable {
+  public var min: CrsPoint
+  public var max: CrsPoint
+  public init(min: CrsPoint = .init(), max: CrsPoint = .init()) {
+    self.min = min
+    self.max = max
+  }
+
+  init(raw: mln_crs_bounds) {
+    self.min = CrsPoint(raw: raw.min)
+    self.max = CrsPoint(raw: raw.max)
+  }
+}
+
+/// A 2D point in a coordinate reference system's planar coordinates.
+///
+/// See `mln_crs_point` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/plugin__source_8h.html).
+public struct CrsPoint: Equatable, Hashable, Sendable {
+  public var x: Double
+  public var y: Double
+  public init(x: Double = 0, y: Double = 0) {
+    self.x = x
+    self.y = y
+  }
+
+  init(raw: mln_crs_point) {
+    x = raw.x
+    y = raw.y
+  }
+}
+
 /// Default GeoJSON tiling options for a `PluginSourceKindOptions.geometry`
 /// plugin source.
 ///
@@ -106,8 +143,8 @@ public typealias PluginSourceCancelTileCallback =
 /// Asks a plugin source to load a tile.
 ///
 /// Answer `request` now or later from any thread with
-/// `TileRequestHandle.deliver()`. Releasing `request` without an answer fails
-/// the tile load.
+/// `TileRequestHandle.deliver()`. Disposing of `request` without an answer
+/// fails the tile load.
 ///
 /// See `mln_plugin_source_fetch_tile_callback` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/plugin__source_8h.html).
@@ -156,7 +193,10 @@ private func invokePluginSourceHandlerFetchTile(
   let box = Unmanaged<GeneratedCallbackBox<PluginSourceHandler>>
     .fromOpaque(user_data).takeUnretainedValue()
   guard let ownedRequest = try? TileRequestHandle(adopting: request)
-  else { mln_tile_request_release(request); return }
+  else { _ = mln_handle_dispose(
+    request,
+    nil
+  ); return }
   do { try box.value.fetchTile(
     NativeInputArena.copyArray(info, count: 1)
       .map { try PluginTileFetchInfo(raw: $0) }[0],
@@ -164,8 +204,8 @@ private func invokePluginSourceHandlerFetchTile(
   ) } catch {
     reportToStandardError(
       "mln_plugin_source_fetch_tile_callback failed: \(error)\n"
-    ); ownedRequest
-      .release()
+    ); try? ownedRequest
+      .dispose()
   }
 }
 
@@ -220,8 +260,8 @@ public struct PluginSourceTypeOptions: Equatable, Hashable, Sendable {
   /// Default width of a tile in pixels, a power of two in \[1, 8192\] (default
   /// 512).
   public var tileSize: UInt32?
-  /// Default tile row scheme (default `PluginTileScheme.xyz`).
-  public var scheme: PluginTileScheme?
+  /// Default tile row scheme (default `StyleTileScheme.xyz`).
+  public var scheme: StyleTileScheme?
   /// Default geographic bounds covering this source's tiles.
   public var bounds: LatLngBounds?
   /// Default attribution text.
@@ -235,7 +275,7 @@ public struct PluginSourceTypeOptions: Equatable, Hashable, Sendable {
     minZoom: Double? = nil,
     maxZoom: Double? = nil,
     tileSize: UInt32? = nil,
-    scheme: PluginTileScheme? = nil,
+    scheme: StyleTileScheme? = nil,
     bounds: LatLngBounds? = nil,
     attribution: String? = nil,
     fetchesOptional: Bool? = nil
@@ -279,7 +319,7 @@ public struct PluginSourceTypeOptions: Equatable, Hashable, Sendable {
     }
     if let item = scheme {
       raw.fields |= MLN_PLUGIN_SOURCE_TYPE_OPTION_SCHEME.rawValue; raw
-        .scheme = mln_plugin_tile_scheme(rawValue: item.rawValue)
+        .scheme = mln_style_tile_scheme(rawValue: item.rawValue)
     }
     if let item = bounds {
       raw.fields |= MLN_PLUGIN_SOURCE_TYPE_OPTION_BOUNDS.rawValue; raw
@@ -485,6 +525,7 @@ public enum PluginTileResponse: Equatable, Hashable, Sendable {
   case encodedImage(PluginTileBytes)
   case empty(PluginTileTimes)
   case error(PluginTileError)
+  /// No tile at this ID; allows the map to fall back to ancestor tiles.
   case missing
   func nativeValue(arena: NativeInputArena) throws -> mln_plugin_tile_response {
     var raw = mln_plugin_tile_response()
@@ -506,30 +547,6 @@ public enum PluginTileResponse: Equatable, Hashable, Sendable {
     case .missing: raw.kind = MLN_PLUGIN_TILE_RESPONSE_MISSING
     }
     return raw
-  }
-}
-
-/// Whether a plugin source counts tile rows from the north (XYZ) or the south
-/// (TMS).
-///
-/// See `mln_plugin_tile_scheme` in the
-/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/plugin__source_8h.html).
-public struct PluginTileScheme: RawRepresentable, CustomStringConvertible,
-  NativeOpenValue, Equatable, Hashable, Sendable
-{
-  public let rawValue: UInt32
-  public init(rawValue: UInt32) {
-    self.rawValue = rawValue
-  }
-
-  public static let xyz: PluginTileScheme = .init(rawValue: 0)
-  public static let tms: PluginTileScheme = .init(rawValue: 1)
-  public var description: String {
-    switch rawValue {
-    case 0: return "xyz"
-    case 1: return "tms"
-    default: return "PluginTileScheme(\(rawValue))"
-    }
   }
 }
 
@@ -564,5 +581,77 @@ public struct PluginTileTimes: Equatable, Hashable, Sendable {
         .expires_unix_ms = item
     }
     return raw
+  }
+}
+
+/// The tiles of a plugin source, for `MapHandle.invalidateSourceTiles()`.
+///
+/// See `mln_source_tile_selection` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/plugin__source_8h.html).
+public enum SourceTileSelection: Equatable, Hashable, Sendable {
+  case tile(CanonicalTileId)
+  case region(LatLngBounds)
+  /// Every live and cached tile of the source.
+  case all
+  func nativeValue(arena _: NativeInputArena) throws
+    -> mln_source_tile_selection
+  {
+    var raw = mln_source_tile_selection()
+    raw.size = UInt32(MemoryLayout<mln_source_tile_selection>.size)
+    switch self {
+    case let .tile(item): raw.kind = MLN_SOURCE_TILE_SELECTION_KIND_TILE; raw
+      .data.tile = item.nativeValue()
+    case let .region(item): raw
+      .kind = MLN_SOURCE_TILE_SELECTION_KIND_REGION; raw.data.region = item
+      .nativeValue()
+    case .all: raw.kind = MLN_SOURCE_TILE_SELECTION_KIND_ALL
+    }
+    return raw
+  }
+}
+
+/// How a raster DEM tile encodes elevation in its colors.
+///
+/// See `mln_style_raster_dem_encoding` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/plugin__source_8h.html).
+public struct StyleRasterDemEncoding: RawRepresentable, CustomStringConvertible,
+  NativeOpenValue, Equatable, Hashable, Sendable
+{
+  public let rawValue: UInt32
+  public init(rawValue: UInt32) {
+    self.rawValue = rawValue
+  }
+
+  public static let mapbox: StyleRasterDemEncoding = .init(rawValue: 0)
+  public static let terrarium: StyleRasterDemEncoding = .init(rawValue: 1)
+  public var description: String {
+    switch rawValue {
+    case 0: return "mapbox"
+    case 1: return "terrarium"
+    default: return "StyleRasterDemEncoding(\(rawValue))"
+    }
+  }
+}
+
+/// Whether a tileset counts tile rows from the north (XYZ) or the south (TMS).
+///
+/// See `mln_style_tile_scheme` in the
+/// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/plugin__source_8h.html).
+public struct StyleTileScheme: RawRepresentable, CustomStringConvertible,
+  NativeOpenValue, Equatable, Hashable, Sendable
+{
+  public let rawValue: UInt32
+  public init(rawValue: UInt32) {
+    self.rawValue = rawValue
+  }
+
+  public static let xyz: StyleTileScheme = .init(rawValue: 0)
+  public static let tms: StyleTileScheme = .init(rawValue: 1)
+  public var description: String {
+    switch rawValue {
+    case 0: return "xyz"
+    case 1: return "tms"
+    default: return "StyleTileScheme(\(rawValue))"
+    }
   }
 }

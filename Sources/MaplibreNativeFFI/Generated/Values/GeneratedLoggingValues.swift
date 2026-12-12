@@ -7,7 +7,10 @@ import Foundation
 ///
 /// Runs on the thread that logged the message, or on a background thread for
 /// the severities that `setLogAsyncSeverityMask()` selects. The callback can't
-/// call the library.
+/// call the library. A `LogEvent.crash` message, a panic in the library, which
+/// a release build ends the process right after, runs on the thread that
+/// panicked whatever the mask, but a handler's queue may not run it before the
+/// process ends.
 ///
 /// See `mln_log_callback` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/logging_8h.html).
@@ -32,7 +35,6 @@ public struct LogEvent: RawRepresentable, CustomStringConvertible,
 
   public static let general: LogEvent = .init(rawValue: 0)
   public static let setup: LogEvent = .init(rawValue: 1)
-  public static let shader: LogEvent = .init(rawValue: 2)
   public static let parseStyle: LogEvent = .init(rawValue: 3)
   public static let parseTile: LogEvent = .init(rawValue: 4)
   public static let render: LogEvent = .init(rawValue: 5)
@@ -42,8 +44,6 @@ public struct LogEvent: RawRepresentable, CustomStringConvertible,
   public static let sprite: LogEvent = .init(rawValue: 9)
   public static let image: LogEvent = .init(rawValue: 10)
   public static let graphicsBackend: LogEvent = .init(rawValue: 11)
-  public static let jni: LogEvent = .init(rawValue: 12)
-  public static let android: LogEvent = .init(rawValue: 13)
   public static let crash: LogEvent = .init(rawValue: 14)
   public static let glyph: LogEvent = .init(rawValue: 15)
   public static let timing: LogEvent = .init(rawValue: 16)
@@ -51,7 +51,6 @@ public struct LogEvent: RawRepresentable, CustomStringConvertible,
     switch rawValue {
     case 0: return "general"
     case 1: return "setup"
-    case 2: return "shader"
     case 3: return "parseStyle"
     case 4: return "parseTile"
     case 5: return "render"
@@ -61,8 +60,6 @@ public struct LogEvent: RawRepresentable, CustomStringConvertible,
     case 9: return "sprite"
     case 10: return "image"
     case 11: return "graphicsBackend"
-    case 12: return "jni"
-    case 13: return "android"
     case 14: return "crash"
     case 15: return "glyph"
     case 16: return "timing"
@@ -75,7 +72,10 @@ public struct LogEvent: RawRepresentable, CustomStringConvertible,
 ///
 /// Runs on the thread that logged the message, or on a background thread for
 /// the severities that `setLogAsyncSeverityMask()` selects. The callback can't
-/// call the library.
+/// call the library. A `LogEvent.crash` message, a panic in the library, which
+/// a release build ends the process right after, runs on the thread that
+/// panicked whatever the mask, but a handler's queue may not run it before the
+/// process ends.
 ///
 /// See `mln_log_handler` in the
 /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/logging_8h.html).

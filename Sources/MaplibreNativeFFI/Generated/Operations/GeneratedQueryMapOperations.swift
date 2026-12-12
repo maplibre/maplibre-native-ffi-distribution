@@ -3,48 +3,7 @@
 internal import MaplibreNativeC
 import Foundation
 
-public extension RenderSessionHandle {
-  /// Reads the children of a cluster in a clustered GeoJSON source.
-  ///
-  /// `clusterId` is the "cluster_id" property of a cluster feature. The result
-  /// is a GeoJSON feature collection of the clusters and points that the
-  /// cluster splits into at the next zoom level.
-  ///
-  /// The query reads the source's data from the session's most recent render
-  /// attempt, so a change to the data shows once the session tries to render
-  /// again.
-  ///
-  /// A cluster ID belongs to one version of the source's data. After the data
-  /// changes, feature queries can return IDs from the earlier version until the
-  /// source's tiles reload, and such an ID completes with `Status.notFound` or
-  /// names a different cluster. Query the features again for current IDs.
-  ///
-  /// See `mln_render_session_get_cluster_children` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/query_8h.html).
-  ///
-  /// Errors:
-  ///
-  /// - `Status.notFound` when the session's most recent render attempt had no
-  ///   source named `sourceId`, or the source has no cluster `clusterId`.
-  /// - `Status.invalidArgument` when the source isn't a GeoJSON source with
-  ///   clustering turned on.
-  func getClusterChildren(
-    sourceId bindingArg0: String,
-    clusterId bindingArg1: UInt32
-  ) async throws -> String {
-    try await nativeStart(convert: { result in
-      try NativeCompletion.string(result)
-    }) { raw, arena, completion, diagnostic in
-      mln_render_session_get_cluster_children(
-        raw,
-        arena.view(bindingArg0),
-        bindingArg1,
-        completion,
-        diagnostic
-      )
-    }
-  }
-
+public extension MapHandle {
   /// Reads the zoom level at which a cluster of a clustered GeoJSON source
   /// splits.
   ///
@@ -52,15 +11,15 @@ public extension RenderSessionHandle {
   /// result's zoom level, the cluster splits into two or more clusters or
   /// points.
   ///
-  /// A cluster ID can go out of date as
-  /// `RenderSessionHandle.getClusterChildren()` describes.
+  /// A cluster ID can go out of date as `MapHandle.getClusterFeatures()`
+  /// describes.
   ///
-  /// See `mln_render_session_get_cluster_expansion_zoom` in the
+  /// See `mln_map_get_cluster_expansion_zoom` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/query_8h.html).
   ///
   /// Errors:
   ///
-  /// - `Status.notFound` when the session's most recent render attempt had no
+  /// - `Status.notFound` when the map's most recent render attempt had no
   ///   source named `sourceId`, or the source has no cluster `clusterId`.
   /// - `Status.invalidArgument` when the source isn't a GeoJSON source with
   ///   clustering turned on.
@@ -73,7 +32,7 @@ public extension RenderSessionHandle {
       as: UInt32.self
     )
     }) { raw, arena, completion, diagnostic in
-      mln_render_session_get_cluster_expansion_zoom(
+      mln_map_get_cluster_expansion_zoom(
         raw,
         arena.view(bindingArg0),
         bindingArg1,
@@ -83,53 +42,55 @@ public extension RenderSessionHandle {
     }
   }
 
-  /// Reads the points in a cluster of a clustered GeoJSON source.
+  /// Reads features of a cluster in a clustered GeoJSON source, as a GeoJSON
+  /// feature collection.
   ///
-  /// `clusterId` is the "cluster_id" property of a cluster feature. The result
-  /// is a GeoJSON feature collection of the original point features. It skips
-  /// the first `offset` points and then holds up to `limit` of them, so a
-  /// `limit` of 0 gives an empty collection.
+  /// `clusterId` is the "cluster_id" property of a cluster feature. `selection`
+  /// picks the cluster's children or a page of its points.
   ///
-  /// A cluster ID can go out of date as
-  /// `RenderSessionHandle.getClusterChildren()` describes.
+  /// The query reads the source's data from the map's most recent render
+  /// attempt, so a change to the data shows once the map tries to render again.
   ///
-  /// See `mln_render_session_get_cluster_leaves` in the
+  /// A cluster ID belongs to one version of the source's data. After the data
+  /// changes, feature queries can return IDs from the earlier version until the
+  /// source's tiles reload, and such an ID completes with `Status.notFound` or
+  /// names a different cluster. Query the features again for current IDs.
+  ///
+  /// See `mln_map_get_cluster_features` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/query_8h.html).
   ///
   /// Errors:
   ///
-  /// - `Status.notFound` when the session's most recent render attempt had no
+  /// - `Status.notFound` when the map's most recent render attempt had no
   ///   source named `sourceId`, or the source has no cluster `clusterId`.
   /// - `Status.invalidArgument` when the source isn't a GeoJSON source with
   ///   clustering turned on.
-  func getClusterLeaves(
+  func getClusterFeatures(
     sourceId bindingArg0: String,
     clusterId bindingArg1: UInt32,
-    limit bindingArg2: UInt32,
-    offset bindingArg3: UInt32
+    selection bindingArg2: ClusterFeatureSelection
   ) async throws -> String {
     try await nativeStart(convert: { result in
       try NativeCompletion.string(result)
     }) { raw, arena, completion, diagnostic in
-      mln_render_session_get_cluster_leaves(
+      try mln_map_get_cluster_features(
         raw,
         arena.view(bindingArg0),
         bindingArg1,
-        bindingArg2,
-        bindingArg3,
+        arena.store(bindingArg2.nativeValue(arena: arena)),
         completion,
         diagnostic
       )
     }
   }
 
-  /// Finds the features that the session drew in an area of the screen.
+  /// Finds the features that the map drew in an area of the screen.
   ///
-  /// The query reads the last frame that the session rendered. A feature that
+  /// The query reads the last frame that the map rendered. A feature that
   /// several layers draw appears once for each layer. The topmost layer's
   /// features come first, and the bottom layer's last.
   ///
-  /// See `mln_render_session_query_rendered_features` in the
+  /// See `mln_map_query_rendered_features` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/query_8h.html).
   func queryRenderedFeatures(
     geometry bindingArg0: RenderedQueryGeometry,
@@ -140,7 +101,7 @@ public extension RenderSessionHandle {
       as: mln_rendered_feature.self
     ).map { try RenderedFeature(raw: $0) }
     }) { raw, arena, completion, diagnostic in
-      try mln_render_session_query_rendered_features(
+      try mln_map_query_rendered_features(
         raw,
         arena.store(bindingArg0.nativeValue(arena: arena)),
         bindingArg1.map { try arena.store($0.nativeValue(arena: arena)) },
@@ -155,7 +116,7 @@ public extension RenderSessionHandle {
   /// The query covers only the tiles that the source has loaded for the current
   /// view. A source loads tiles only while a visible layer uses it.
   ///
-  /// See `mln_render_session_query_source_features` in the
+  /// See `mln_map_query_source_features` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/query_8h.html).
   func querySourceFeatures(
     _ bindingArg0: String,
@@ -166,7 +127,7 @@ public extension RenderSessionHandle {
       as: mln_source_feature.self
     ).map { try SourceFeature(raw: $0) }
     }) { raw, arena, completion, diagnostic in
-      try mln_render_session_query_source_features(
+      try mln_map_query_source_features(
         raw,
         arena.view(bindingArg0),
         bindingArg1.map { try arena.store($0.nativeValue(arena: arena)) },

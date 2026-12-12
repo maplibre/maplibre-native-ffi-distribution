@@ -7,16 +7,14 @@ public extension RegistryBuilderHandle {
   /// Builds an immutable registry from `builder`.
   ///
   /// On `Status.ok`, the builder's registrations move into the new registry.
-  /// The `builder` handle remains valid until
-  /// `RegistryBuilderHandle.release()`, and further mutations or build calls on
-  /// it fail with `Status.invalidState`.
   ///
   /// See `mln_registry_builder_build` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/registry_8h.html).
   ///
   /// Errors:
   ///
-  /// - `Status.invalidState` if the builder has already been built.
+  /// - `Status.invalidState` if the builder has already been built, or a
+  ///   plugin's entry function is still running on it.
   func build() throws -> RegistryHandle {
     var value0: mln_registry = 0
     return try nativeInvoke { raw, _, diagnostic in mln_registry_builder_build(
@@ -26,51 +24,57 @@ public extension RegistryBuilderHandle {
     ) } result: { try RegistryHandle(adopting: value0) }
   }
 
-  /// Creates an empty registry builder.
+  /// Creates a registry builder.
   ///
-  /// Call `RegistryBuilderHandle.registerBuiltins()` to add the MapLibre Style
-  /// Spec built-ins, register any additional layer or source types, and then
-  /// call `RegistryBuilderHandle.build()`.
+  /// With `includeBuiltins`, the builder starts with the MapLibre Style Spec's
+  /// built-in layer types, source types, expression functions, and projections;
+  /// otherwise it starts empty. Load any plugins or register custom source
+  /// types, and then call `RegistryBuilderHandle.build()`.
   ///
   /// See `mln_registry_builder_create` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/registry_8h.html).
-  static func create() throws -> RegistryBuilderHandle {
+  static func create(includeBuiltins bindingArg0: Bool) throws
+    -> RegistryBuilderHandle
+  {
     var value0: mln_registry_builder = 0
     return try MaplibreNativeFFI
       .nativeInvoke { _, _, diagnostic in mln_registry_builder_create(
+        bindingArg0,
         &value0,
         diagnostic
       ) } result: { try RegistryBuilderHandle(adopting: value0) }
   }
 
-  /// Registers the MapLibre Style Spec built-in layer types, source types,
-  /// expression functions, and projections, plus bundled layer plugins
-  /// (`org.maplibre.location-puck`).
+  /// Loads a compiled plugin module into `builder`.
   ///
-  /// See `mln_registry_builder_register_builtins` in the
+  /// Locates or instantiates the plugin described by `plugin` and runs its
+  /// entry point synchronously so the plugin can register layer types,
+  /// expression functions, projections, style members, and target routers
+  /// against `builder`.
+  ///
+  /// See `mln_registry_builder_load_plugin` in the
   /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/registry_8h.html).
   ///
   /// Errors:
   ///
-  /// - `Status.invalidState` if the builder has already been built.
-  /// - `Status.alreadyExists` if built-ins were already registered or collide
-  ///   with a type already added to the builder.
-  func registerBuiltins() throws {
-    try nativeInvoke { raw, _, diagnostic in
-      mln_registry_builder_register_builtins(
+  /// - `Status.invalidArgument` if `plugin` is null or malformed, or if the
+  ///   plugin's registration descriptors are invalid.
+  /// - `Status.invalidState` if `builder` has already been built, or another
+  ///   plugin's entry function is still running on it.
+  /// - `Status.unsupported` if `plugin->kind` is not supported on this
+  ///   platform.
+  /// - `Status.notFound` if the shared library or entry symbol cannot be found.
+  /// - `Status.alreadyExists` if a plugin registration collides with an
+  ///   existing type in `builder`.
+  /// - `Status.nativeError` if loading, instantiating, or initializing the
+  ///   plugin fails.
+  func loadPlugin(_ bindingArg0: PluginModule) throws {
+    try nativeInvoke { raw, arena, diagnostic in
+      try mln_registry_builder_load_plugin(
         raw,
+        arena.store(bindingArg0.nativeValue(arena: arena)),
         diagnostic
       )
     }
-  }
-
-  /// Releases a registry builder.
-  ///
-  /// Call this even after `RegistryBuilderHandle.build()` succeeds.
-  ///
-  /// See `mln_registry_builder_release` in the
-  /// [C API reference](https://maplibre.org/maplibre-native-ffi/reference/c/registry_8h.html).
-  func release() {
-    nativeClose { raw in mln_registry_builder_release(raw) }
   }
 }
